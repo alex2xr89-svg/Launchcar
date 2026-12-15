@@ -1,0 +1,741 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.launcher.AppEntry
+
+@Composable
+fun AppIconBadge(
+    app: AppEntry,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    size: Dp = 36.dp,
+    cornerRadius: Dp = 12.dp,
+    modifier: Modifier = Modifier
+) {
+    if (!showIcons) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = app.sectionLetter.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        return
+    }
+
+    var bitmap by remember(app.uniqueKey) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(app.uniqueKey, showIcons) {
+        bitmap = loadIcon(app)
+    }
+
+    val loaded = bitmap
+    if (loaded != null) {
+        Image(
+            bitmap = loaded,
+            contentDescription = app.label,
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = app.sectionLetter.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PinnedAppTile(
+    app: AppEntry,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("pinned_app_${app.packageName}"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIconBadge(
+                app = app,
+                showIcons = showIcons,
+                loadIcon = loadIcon,
+                size = 34.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CarPinnedAppCard(
+    app: AppEntry,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    compactHeight: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (compactHeight) 82.dp else 98.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("car_pinned_app_${app.packageName}"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = if (compactHeight) 10.dp else 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            AppIconBadge(
+                app = app,
+                showIcons = showIcons,
+                loadIcon = loadIcon,
+                size = if (compactHeight) 40.dp else 48.dp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CarDrawerAppTile(
+    app: AppEntry,
+    isPinned: Boolean,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 96.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("car_drawer_app_${app.packageName}"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outline
+        )
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                AppIconBadge(
+                    app = app,
+                    showIcons = showIcons,
+                    loadIcon = loadIcon,
+                    size = 46.dp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (isPinned) {
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = stringResource(R.string.action_pin),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DrawerAppRow(
+    app: AppEntry,
+    isPinned: Boolean,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(MaterialTheme.shapes.small)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("drawer_app_${app.packageName}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showIcons) {
+            AppIconBadge(
+                app = app,
+                showIcons = true,
+                loadIcon = loadIcon,
+                size = 38.dp
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isPinned) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline
+                    )
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+        }
+
+        Text(
+            text = app.label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (isPinned) {
+            Icon(
+                imageVector = Icons.Rounded.PushPin,
+                contentDescription = stringResource(R.string.action_pin),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppActionSheet(
+    app: AppEntry,
+    isPinned: Boolean,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onDismiss: () -> Unit,
+    onTogglePin: () -> Unit,
+    onHide: () -> Unit,
+    onAppInfo: () -> Unit,
+    onUninstall: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 16.dp)
+            ) {
+                AppIconBadge(
+                    app = app,
+                    showIcons = showIcons,
+                    loadIcon = loadIcon,
+                    size = 44.dp
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.label,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = app.packageName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            SheetActionItem(
+                icon = if (isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                label = stringResource(if (isPinned) R.string.action_unpin else R.string.action_pin),
+                testTag = "sheet_pin_action",
+                onClick = {
+                    onTogglePin()
+                    onDismiss()
+                }
+            )
+            SheetActionItem(
+                icon = Icons.Outlined.VisibilityOff,
+                label = stringResource(R.string.action_hide),
+                testTag = "sheet_hide_action",
+                onClick = {
+                    onHide()
+                    onDismiss()
+                }
+            )
+            SheetActionItem(
+                icon = Icons.Outlined.Info,
+                label = stringResource(R.string.action_app_info),
+                testTag = "sheet_info_action",
+                onClick = {
+                    onAppInfo()
+                    onDismiss()
+                }
+            )
+            if (!app.isSystemApp) {
+                SheetActionItem(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = stringResource(R.string.action_uninstall),
+                    testTag = "sheet_uninstall_action",
+                    isDestructive = true,
+                    onClick = {
+                        onUninstall()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetActionItem(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = tint
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun BottomTaskbar(
+    taskbarApps: List<AppEntry>,
+    recentPackages: Set<String>,
+    showIcons: Boolean,
+    currentPage: Int,
+    clockText: String,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onSelectHome: () -> Unit,
+    onSelectDrawer: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLaunchApp: (AppEntry) -> Unit,
+    onAppLongClick: (AppEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("bottom_taskbar")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+            ) {
+                val isWide = maxWidth >= 600.dp
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    TaskbarNavButton(
+                        selected = currentPage == 0,
+                        showLabel = isWide,
+                        label = stringResource(R.string.taskbar_home),
+                        icon = if (currentPage == 0) androidx.compose.material.icons.Icons.Rounded.Home
+                        else androidx.compose.material.icons.Icons.Outlined.Home,
+                        testTag = "taskbar_home_button",
+                        onClick = onSelectHome
+                    )
+
+                    TaskbarNavButton(
+                        selected = currentPage == 1,
+                        showLabel = isWide,
+                        label = stringResource(R.string.taskbar_apps),
+                        icon = if (currentPage == 1) androidx.compose.material.icons.Icons.Rounded.Apps
+                        else androidx.compose.material.icons.Icons.Outlined.Apps,
+                        testTag = "taskbar_apps_button",
+                        onClick = onSelectDrawer
+                    )
+
+                    androidx.compose.material3.IconButton(
+                        onClick = onOpenSearch,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("taskbar_search_button")
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.taskbar_search),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+
+                    LazyRow(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("taskbar_apps_strip"),
+                        horizontalArrangement = Arrangement.spacedBy(if (isWide) 6.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(
+                            items = taskbarApps,
+                            key = { it.uniqueKey }
+                        ) { app ->
+                            val isRecent = app.packageName in recentPackages
+                            TaskbarAppItem(
+                                app = app,
+                                showLabel = isWide,
+                                isRecent = isRecent,
+                                showIcons = showIcons,
+                                loadIcon = loadIcon,
+                                onClick = { onLaunchApp(app) },
+                                onLongClick = { onAppLongClick(app) }
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+
+                    if (isWide && clockText.isNotEmpty()) {
+                        Text(
+                            text = clockText,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+
+                    androidx.compose.material3.IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("taskbar_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Outlined.Tune,
+                            contentDescription = stringResource(R.string.taskbar_settings),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskbarNavButton(
+    selected: Boolean,
+    showLabel: Boolean,
+    label: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (showLabel) 9.dp else 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp)
+            )
+            if (showLabel) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TaskbarAppItem(
+    app: AppEntry,
+    showLabel: Boolean,
+    isRecent: Boolean,
+    showIcons: Boolean,
+    loadIcon: suspend (AppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isRecent) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("taskbar_app_${app.packageName}")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = if (showLabel) 7.dp else 6.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppIconBadge(
+                    app = app,
+                    showIcons = showIcons,
+                    loadIcon = loadIcon,
+                    size = if (showLabel) 20.dp else 22.dp,
+                    cornerRadius = 6.dp
+                )
+                if (showLabel) {
+                    Text(
+                        text = app.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(68.dp)
+                    )
+                }
+            }
+            if (isRecent) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier
+                        .width(12.dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+    }
+}

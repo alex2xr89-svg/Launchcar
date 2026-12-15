@@ -1,0 +1,262 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.launcher.AppEntry
+import com.example.launcher.CarEqualizerRepository
+import com.example.launcher.EqualizerPreset
+import com.example.launcher.LauncherSettingsState
+import com.example.launcher.LocationRepository
+import com.example.launcher.LyricsRepository
+import com.example.launcher.MapTileRepository
+import com.example.launcher.OdometerDisplayMode
+import com.example.ui.CardLayoutSolver
+import com.example.ui.DashboardCard
+import com.example.ui.NormalizedCardLayout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+  @Test
+  fun `read string from context`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val appName = context.getString(R.string.app_name)
+    assertEquals("Velo", appName)
+  }
+
+  @Test
+  fun `app entry normalizes diacritics for fast search`() {
+    val entry = AppEntry(
+      packageName = "com.example.cam",
+      activityName = "com.example.cam.MainActivity",
+      label = "Cámara Rápida",
+      isSystemApp = false
+    )
+    assertEquals("camara rapida", entry.normalizedLabel)
+    assertEquals('C', entry.sectionLetter)
+  }
+
+  @Test
+  fun `lyrics repository cleans youtube title and topic artist`() {
+    val normalized = LyricsRepository.normalizeTrackQuery(
+      rawTitle = "Soda Stereo - De Música Ligera (Official Video) [HD]",
+      rawArtist = "Soda Stereo - Topic"
+    )
+    assertEquals("Soda Stereo", normalized.artist)
+    assertEquals("De Música Ligera", normalized.title)
+  }
+
+  @Test
+  fun `lyrics repository parses synced lrc and finds active line`() {
+    val rawLrc = """
+      [00:10.50] Ella durmió al calor de las masas
+      [00:18.00] Y yo desperté queriendo soñarla
+      [00:25.25] Algún tiempo atrás pensé en escribirle
+    """.trimIndent()
+    val lines = LyricsRepository.parseSyncedLrc(rawLrc)
+    assertEquals(3, lines.size)
+    assertEquals(10_500L, lines[0].timestampMs)
+    assertEquals(1, LyricsRepository.findActiveLineIndex(lines, 19_000L))
+    assertEquals(2, LyricsRepository.findActiveLineIndex(lines, 26_000L))
+  }
+
+  @Test
+  fun `location repository builds google maps embed urls`() {
+    val gpsUrl = LocationRepository.buildEmbedUrl(
+      query = "",
+      latitude = 19.4326,
+      longitude = -99.1332,
+      isSatellite = false
+    )
+    assertTrue(gpsUrl.contains("19.4326,-99.1332"))
+    assertTrue(gpsUrl.contains("t=m"))
+    assertTrue(gpsUrl.contains("output=embed"))
+
+    val searchSatUrl = LocationRepository.buildEmbedUrl(
+      query = "Aeropuerto",
+      latitude = null,
+      longitude = null,
+      isSatellite = true
+    )
+    assertTrue(searchSatUrl.contains("q=Aeropuerto"))
+    assertTrue(searchSatUrl.contains("t=k"))
+  }
+
+  @Test
+  fun `map tile repository projects lat lon round trip and parses nominatim`() {
+    val (tx, ty) = MapTileRepository.latLonToTile(19.4326, -99.1332, 14)
+    val (lat, lon) = MapTileRepository.tileToLatLon(tx, ty, 14)
+    assertEquals(19.4326, lat, 0.0005)
+    assertEquals(-99.1332, lon, 0.0005)
+
+    val parsed = MapTileRepository.parseNominatimFirstResult(
+      """[{"lat":"19.436076","lon":"-99.071908","display_name":"Aeropuerto Internacional, Ciudad de México, México"}]"""
+    )
+    assertNotNull(parsed)
+    assertEquals("Aeropuerto Internacional", parsed!!.displayName)
+    assertEquals(19.436076, parsed.latitude, 0.0001)
+  }
+
+  @Test
+  fun `location repository converts gps speed and filters drift noise`() {
+    assertEquals(0f, LocationRepository.metersPerSecondToKmh(0.2f), 0.01f)
+    assertEquals(0f, LocationRepository.metersPerSecondToKmh(-1f), 0.01f)
+    assertEquals(36f, LocationRepository.metersPerSecondToKmh(10f), 0.01f)
+    assertEquals(320f, LocationRepository.metersPerSecondToKmh(120f), 0.01f)
+
+    assertEquals(0f, LocationRepository.filterOdometerDeltaMeters(2.0f, 5f, 1000L), 0.01f)
+    assertEquals(0f, LocationRepository.filterOdometerDeltaMeters(50f, 120f, 1000L), 0.01f)
+    assertEquals(0f, LocationRepository.filterOdometerDeltaMeters(300f, 10f, 1000L), 0.01f)
+    assertEquals(25f, LocationRepository.filterOdometerDeltaMeters(25f, 12f, 1000L), 0.01f)
+  }
+
+  @Test
+  fun `card layout solver keeps default cards non overlapping and blocks move and resize collisions`() {
+    val availW = 1000f
+    val availH = 500f
+    val minW = 220f
+    val minH = 140f
+    val gap = 12f
+
+    val defaultBounds = CardLayoutSolver.DEFAULT_LAYOUTS.values.map {
+      CardLayoutSolver.toBoundsPx(it, availW, availH, minW, minH)
+    }
+    assertFalse(CardLayoutSolver.hasAnyOverlap(defaultBounds, gap))
+
+    // Move Player far right into Maps: must stop flush with gap and never overlap
+    val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
+    val maps = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_MAPS, availW, availH, minW, minH)
+    val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
+    val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
+
+    val movedRight = CardLayoutSolver.moveWithoutOverlap(
+      moving = player,
+      others = listOf(maps, odo, eq),
+      dragDx = 200f,
+      dragDy = 0f,
+      availW = availW,
+      availH = availH,
+      minGapPx = gap
+    )
+    assertFalse(CardLayoutSolver.overlaps(movedRight, maps, gap))
+    assertFalse(CardLayoutSolver.overlaps(movedRight, odo, gap))
+    assertFalse(CardLayoutSolver.overlaps(movedRight, eq, gap))
+    assertTrue(movedRight.right <= maps.left - gap + 0.5f)
+
+    // Resize Maps down into Equalizer: must clamp with gap
+    val resizedMaps = CardLayoutSolver.resizeWithoutOverlap(
+      resizing = maps,
+      others = listOf(player, odo, eq),
+      dragDx = 0f,
+      dragDy = 250f,
+      availW = availW,
+      availH = availH,
+      minW = minW,
+      minH = minH,
+      minGapPx = gap
+    )
+    assertFalse(CardLayoutSolver.overlaps(resizedMaps, eq, gap))
+    assertFalse(CardLayoutSolver.overlaps(resizedMaps, player, gap))
+
+    // Stored overlapping layout (e.g., old full-height Maps colliding with Equalizer) self-heals
+    val overlappingStored = mapOf(
+      DashboardCard.PLAYER to NormalizedCardLayout(0.48f, 0.98f, 0.0f, 0.0f),
+      DashboardCard.MAPS to NormalizedCardLayout(0.53f, 0.98f, 1.0f, 0.5f),
+      DashboardCard.ODOMETER to CardLayoutSolver.DEFAULT_ODOMETER,
+      DashboardCard.EQUALIZER to CardLayoutSolver.DEFAULT_EQUALIZER
+    )
+    val healed = CardLayoutSolver.resolveAllNonOverlapping(
+      layouts = overlappingStored,
+      availW = availW,
+      availH = availH,
+      minW = minW,
+      minH = minH,
+      minGapPx = gap,
+      visibleCards = overlappingStored.keys.toList()
+    )
+    assertEquals(4, healed.size)
+    val healedBounds = healed.values.map {
+      CardLayoutSolver.toBoundsPx(it, availW, availH, minW, minH)
+    }
+    assertFalse(CardLayoutSolver.hasAnyOverlap(healedBounds, gap))
+  }
+
+  @Test
+  fun `car equalizer computes clamped presets, roundtrips levels, and formats labels`() {
+    val freqs = CarEqualizerRepository.DEFAULT_BAND_FREQUENCIES_HZ
+    val bassBands = CarEqualizerRepository.computePresetBands(
+      preset = EqualizerPreset.BASS,
+      bandFreqsHz = freqs,
+      minMb = -1500,
+      maxMb = 1500
+    )
+    assertEquals(5, bassBands.size)
+    assertTrue(bassBands[0] > bassBands[2])
+    assertTrue(bassBands.all { it in -1500..1500 })
+
+    val serialized = CarEqualizerRepository.serializeBandLevels(bassBands)
+    val deserialized = CarEqualizerRepository.deserializeBandLevels(
+      raw = serialized,
+      expectedCount = 5,
+      minMb = -1500,
+      maxMb = 1500
+    )
+    assertEquals(bassBands, deserialized)
+
+    assertEquals(-1500, CarEqualizerRepository.clampBandLevel(-3000, -1500, 1500))
+    assertEquals(1500, CarEqualizerRepository.clampBandLevel(2200, -1500, 1500))
+    assertEquals("60 Hz", CarEqualizerRepository.formatFrequencyLabel(60))
+    assertEquals("3.6 kHz", CarEqualizerRepository.formatFrequencyLabel(3600))
+    assertEquals("14 kHz", CarEqualizerRepository.formatFrequencyLabel(14000))
+    assertEquals("+6 dB", CarEqualizerRepository.formatDbLabel(600))
+    assertEquals("0 dB", CarEqualizerRepository.formatDbLabel(0))
+  }
+
+  @Test
+  fun `odometer display mode and card visibility subset resolve cleanly`() {
+    assertEquals(OdometerDisplayMode.ANALOG, OdometerDisplayMode.fromKey("analog"))
+    assertEquals(OdometerDisplayMode.DIGITAL, OdometerDisplayMode.fromKey("digital"))
+    assertEquals(OdometerDisplayMode.ANALOG, OdometerDisplayMode.fromKey(null))
+
+    val customSettings = LauncherSettingsState(
+      showPlayerCard = true,
+      showMapsCard = false,
+      showOdometerCard = true,
+      showEqualizerCard = false,
+      showClockCard = false
+    )
+    assertEquals(listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER), customSettings.visibleCards())
+    assertFalse(customSettings.isCardVisible(DashboardCard.MAPS))
+
+    val subsetResolved = CardLayoutSolver.resolveAllNonOverlapping(
+      layouts = CardLayoutSolver.DEFAULT_LAYOUTS,
+      availW = 1000f,
+      availH = 500f,
+      minW = 220f,
+      minH = 140f,
+      minGapPx = 12f,
+      visibleCards = customSettings.visibleCards()
+    )
+    assertEquals(setOf(DashboardCard.PLAYER, DashboardCard.ODOMETER), subsetResolved.keys)
+
+    val emptyResolved = CardLayoutSolver.resolveAllNonOverlapping(
+      layouts = CardLayoutSolver.DEFAULT_LAYOUTS,
+      availW = 1000f,
+      availH = 500f,
+      minW = 220f,
+      minH = 140f,
+      minGapPx = 12f,
+      visibleCards = emptyList()
+    )
+    assertTrue(emptyResolved.isEmpty())
+  }
+}

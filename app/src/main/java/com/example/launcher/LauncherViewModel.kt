@@ -1,0 +1,930 @@
+package com.example.launcher
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.os.BatteryManager
+import android.view.KeyEvent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.ui.theme.LauncherAccentStyle
+import com.example.ui.theme.LauncherThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class LauncherUiState(
+    val isLoading: Boolean = true,
+    val allVisibleApps: List<AppEntry> = emptyList(),
+    val pinnedApps: List<AppEntry> = emptyList(),
+    val taskbarApps: List<AppEntry> = emptyList(),
+    val recentPackageSet: Set<String> = emptySet(),
+    val hiddenApps: List<AppEntry> = emptyList(),
+    val filteredApps: List<AppEntry> = emptyList(),
+    val availableSections: List<Char> = emptyList(),
+    val searchQuery: String = "",
+    val isDefaultHome: Boolean = false,
+    val settings: LauncherSettingsState = LauncherSettingsState(),
+    val clockText: String = "",
+    val dateText: String = "",
+    val batteryPercent: Int = -1,
+    val isCharging: Boolean = false,
+    val memoryUsageMb: Long = 0L,
+    val cachedIconCount: Int = 0,
+    val audio: CarAudioSnapshot = CarAudioSnapshot(),
+    val media: MediaPlayerUiState = MediaPlayerUiState(),
+    val lyrics: LyricsUiState = LyricsUiState.Idle,
+    val maps: CarMapsUiState = CarMapsUiState(),
+    val odometer: OdometerUiState = OdometerUiState(),
+    val equalizer: CarEqualizerUiState = CarEqualizerUiState(),
+    val statusMessage: String? = null
+)
+
+class LauncherViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appContext = application.applicationContext
+    private val repository = AppRepository(appContext)
+    private val mediaRepository = CarMediaRepository(appContext)
+    private val lyricsRepository = LyricsRepository()
+    private val locationRepository = LocationRepository(appContext)
+    private val mapTileRepository = MapTileRepository()
+    private val equalizerRepository = CarEqualizerRepository()
+    private val preferences = LauncherPreferences(appContext)
+
+    private val installedAppsFlow = MutableStateFlow<List<AppEntry>>(emptyList())
+    private val recentPackagesFlow = MutableStateFlow<List<String>>(emptyList())
+    private val searchQueryFlow = MutableStateFlow("")
+    private val isLoadingFlow = MutableStateFlow(true)
+    private val statusMessageFlow = MutableStateFlow<String?>(null)
+    private val systemTelemetryFlow = MutableStateFlow(readInitialTelemetry())
+    private val lyricsStateFlow = MutableStateFlow<LyricsUiState>(LyricsUiState.Idle)
+    private val mapsStateFlow = MutableStateFlow(readInitialMapsState())
+    private val odometerStateFlow = MutableStateFlow(
+        OdometerUiState(hasLocationPermission = locationRepository.hasLocationPermission())
+    )
+    private var pendingOdometerMeters = 0.0
+    private var lyricsFetchJob: Job? = null
+    private var mapSearchJob: Job? = null
+
+    private val _uiState = MutableStateFlow(LauncherUiState())
+    val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
+
+    private val systemEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_TIME_TICK,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED -> {
+                    refreshClockAndMemory()
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    updateBatteryFromIntent(intent)
+                }
+                Intent.ACTION_SCREEN_ON,
+                "android.media.VOLUME_CHANGED_ACTION" -> {
+                    refreshSystemTelemetry()
+                }
+            }
+        }
+    }
+
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshApps()
+        }
+    }
+
+    init {
+        registerReceivers()
+        refreshApps()
+        viewModelScope.launch {
+            val snapshot = preferences.getSnapshot()
+            val currentEq = equalizerRepository.eqState.value
+            val restoredBands = if (snapshot.eqBandLevelsRaw.isNotBlank()) {
+                CarEqualizerRepository.deserializeBandLevels(
+                    raw = snapshot.eqBandLevelsRaw,
+                    expectedCount = currentEq.bandCenterFreqsHz.size,
+                    minMb = currentEq.minLevelMb,
+                    maxMb = currentEq.maxLevelMb
+                )
+            } else {
+                CarEqualizerRepository.computePresetBands(
+                    preset = EqualizerPreset.fromId(snapshot.eqPresetId),
+                    bandFreqsHz = currentEq.bandCenterFreqsHz,
+                    minMb = currentEq.minLevelMb,
+                    maxMb = currentEq.maxLevelMb
+                )
+            }
+            equalizerRepository.applyConfig(
+                enabled = snapshot.eqEnabled,
+                presetId = snapshot.eqPresetId,
+                bandLevelsMb = restoredBands,
+                bassBoostPercent = snapshot.eqBassBoostPercent
+            )
+        }
+
+        viewModelScope.launch {
+            combine(
+                combine(
+                    installedAppsFlow,
+                    preferences.settingsFlow,
+                    searchQueryFlow,
+                    isLoadingFlow,
+                    systemTelemetryFlow
+                ) { installed, settings, query, loading, telemetry ->
+                    CoreCombineState(installed, settings, query, loading, telemetry)
+                },
+                recentPackagesFlow,
+                mediaRepository.mediaState,
+                combine(
+                    lyricsStateFlow,
+                    mapsStateFlow,
+                    odometerStateFlow,
+                    equalizerRepository.eqState
+                ) { lyrics, maps, odo, eq ->
+                    SecondaryCombineState(lyrics, maps, odo, eq)
+                }
+            ) { core, recentPkgs, mediaState, secondary ->
+                val installed = core.installed
+                val settings = core.settings
+                val query = core.query
+                val loading = core.loading
+                val telemetry = core.telemetry
+
+                val hiddenSet = settings.hiddenPackages
+                val visibleApps = installed.filterNot { it.packageName in hiddenSet }
+                val hiddenAppsList = installed.filter { it.packageName in hiddenSet }
+
+                val appByPackage = visibleApps.associateBy { it.packageName }
+                val pinnedList = settings.pinnedPackages.mapNotNull { pkg -> appByPackage[pkg] }
+                val recentList = recentPkgs.mapNotNull { pkg -> appByPackage[pkg] }
+                val taskbarList = (pinnedList + recentList)
+                    .distinctBy { it.packageName }
+                    .ifEmpty { visibleApps.take(6) }
+
+                val normalizedQuery = AppEntry.normalizeText(query)
+                val filtered = if (normalizedQuery.isEmpty()) {
+                    visibleApps
+                } else {
+                    visibleApps.filter { app ->
+                        app.normalizedLabel.contains(normalizedQuery)
+                    }
+                }
+
+                val sections = filtered.map { it.sectionLetter }.distinct()
+                val formattedClock = formatClock(telemetry.nowMillis, settings.use24HourClock)
+                val formattedDate = formatDate(telemetry.nowMillis)
+
+                LauncherUiState(
+                    isLoading = loading,
+                    allVisibleApps = visibleApps,
+                    pinnedApps = pinnedList,
+                    taskbarApps = taskbarList,
+                    recentPackageSet = recentPkgs.toSet(),
+                    hiddenApps = hiddenAppsList,
+                    filteredApps = filtered,
+                    availableSections = sections,
+                    searchQuery = query,
+                    isDefaultHome = telemetry.isDefaultHome,
+                    settings = settings,
+                    clockText = formattedClock,
+                    dateText = formattedDate,
+                    batteryPercent = telemetry.batteryPercent,
+                    isCharging = telemetry.isCharging,
+                    memoryUsageMb = telemetry.memoryUsageMb,
+                    cachedIconCount = repository.getCachedIconCount(),
+                    audio = telemetry.audio,
+                    media = mediaState,
+                    lyrics = secondary.lyrics,
+                    maps = secondary.maps,
+                    odometer = secondary.odometer.copy(
+                        totalDistanceKm = settings.odometerTotalKm + (pendingOdometerMeters / 1000.0)
+                    ),
+                    equalizer = secondary.equalizer,
+                    statusMessage = statusMessageFlow.value
+                )
+            }.collect { state ->
+                _uiState.value = state
+            }
+        }
+    }
+
+    fun refreshApps() {
+        viewModelScope.launch {
+            val apps = repository.loadInstalledApps()
+            val snapshot = preferences.getSnapshot()
+            if (!snapshot.pinsInitialized && apps.isNotEmpty()) {
+                val suggested = repository.suggestDefaultPins(apps)
+                preferences.initializeDefaultPins(suggested)
+            }
+            installedAppsFlow.value = apps
+            isLoadingFlow.value = false
+            refreshDefaultHomeStatus()
+        }
+    }
+
+    fun refreshDefaultHomeStatus() {
+        val isDefault = repository.isDefaultLauncher()
+        val memMb = computeUsedMemoryMb()
+        val audio = repository.getAudioSnapshot()
+        mediaRepository.refreshAll()
+        systemTelemetryFlow.update {
+            it.copy(
+                isDefaultHome = isDefault,
+                nowMillis = System.currentTimeMillis(),
+                memoryUsageMb = memMb,
+                audio = audio
+            )
+        }
+    }
+
+    private fun refreshSystemTelemetry() {
+        systemTelemetryFlow.update {
+            it.copy(
+                nowMillis = System.currentTimeMillis(),
+                memoryUsageMb = computeUsedMemoryMb(),
+                audio = repository.getAudioSnapshot()
+            )
+        }
+    }
+
+    fun updateSearchQuery(query: String, onAutoLaunch: ((AppEntry) -> Unit)? = null) {
+        searchQueryFlow.value = query
+        if (query.isNotBlank() && _uiState.value.settings.autoLaunchSingleMatch) {
+            val normalized = AppEntry.normalizeText(query)
+            val matches = _uiState.value.allVisibleApps.filter {
+                it.normalizedLabel.contains(normalized)
+            }
+            if (matches.size == 1) {
+                val single = matches.first()
+                onAutoLaunch?.invoke(single)
+                launchApp(single)
+            }
+        }
+    }
+
+    fun clearSearch() {
+        searchQueryFlow.value = ""
+    }
+
+    suspend fun getAppIcon(app: AppEntry): ImageBitmap? {
+        if (!_uiState.value.settings.showIcons) return null
+        return repository.loadAppIcon(app)
+    }
+
+    fun launchApp(app: AppEntry): Boolean {
+        val launched = repository.launchApp(app)
+        if (launched) {
+            searchQueryFlow.value = ""
+            recentPackagesFlow.update { current ->
+                (listOf(app.packageName) + current.filterNot { it == app.packageName }).take(6)
+            }
+        } else {
+            statusMessageFlow.value = app.label
+        }
+        return launched
+    }
+
+    fun consumeStatusMessage() {
+        statusMessageFlow.value = null
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun openAppInfo(app: AppEntry) = repository.openAppInfo(app.packageName)
+
+    fun uninstallApp(app: AppEntry) = repository.requestUninstall(app.packageName)
+
+    fun launchDialer() = repository.launchDialer()
+
+    fun launchCamera() = repository.launchCamera()
+
+    fun launchDeviceSettings() = repository.launchDeviceSettings()
+
+    fun launchNavigation() {
+        if (!repository.launchNavigation(installedAppsFlow.value)) {
+            statusMessageFlow.value = "Mapas"
+        }
+    }
+
+    fun launchMusicApp() {
+        if (!repository.launchMusicApp(installedAppsFlow.value)) {
+            statusMessageFlow.value = "Música"
+        }
+    }
+
+    fun openBluetoothSettings() = repository.openBluetoothSettings()
+
+    fun openYouTubeMusic() {
+        if (!mediaRepository.openYouTubeMusic()) {
+            statusMessageFlow.value = "YouTube Music"
+        }
+    }
+
+    fun openNotificationAccessSettings() {
+        mediaRepository.openNotificationAccessSettings()
+    }
+
+    fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
+        val media = mediaRepository.mediaState.value
+        val trackKey = LyricsRepository.buildTrackKey(media.trackTitle, media.trackArtist)
+        if (trackKey.isEmpty()) {
+            lyricsFetchJob?.cancel()
+            lyricsStateFlow.value = LyricsUiState.Idle
+            return
+        }
+
+        val current = lyricsStateFlow.value
+        if (!forceRefresh && current is LyricsUiState.Available && current.trackKey == trackKey) {
+            return
+        }
+        if (!forceRefresh && current is LyricsUiState.Loading && current.trackKey == trackKey) {
+            return
+        }
+
+        lyricsFetchJob?.cancel()
+        lyricsStateFlow.value = LyricsUiState.Loading(trackKey)
+        lyricsFetchJob = viewModelScope.launch {
+            val result = lyricsRepository.fetchLyrics(
+                rawTitle = media.trackTitle,
+                rawArtist = media.trackArtist,
+                rawAlbum = media.trackAlbum,
+                durationMs = media.durationMs,
+                forceRefresh = forceRefresh
+            )
+            lyricsStateFlow.value = result
+        }
+    }
+
+    fun clearLyrics() {
+        lyricsFetchJob?.cancel()
+        lyricsStateFlow.value = LyricsUiState.Idle
+    }
+
+    fun dispatchMediaPrevious() {
+        mediaRepository.skipPrevious()
+        refreshSystemTelemetry()
+    }
+
+    fun dispatchMediaPlayPause() {
+        mediaRepository.playPause()
+        systemTelemetryFlow.update {
+            it.copy(audio = it.audio.copy(isMusicActive = !it.audio.isMusicActive))
+        }
+    }
+
+    fun dispatchMediaNext() {
+        mediaRepository.skipNext()
+        refreshSystemTelemetry()
+    }
+
+    fun mediaRewind10() {
+        mediaRepository.seekRelative(-10_000L)
+    }
+
+    fun mediaForward10() {
+        mediaRepository.seekRelative(10_000L)
+    }
+
+    fun volumeUp() {
+        val updated = repository.adjustMusicVolume(AudioManager.ADJUST_RAISE)
+        systemTelemetryFlow.update { it.copy(audio = updated) }
+    }
+
+    fun volumeDown() {
+        val updated = repository.adjustMusicVolume(AudioManager.ADJUST_LOWER)
+        systemTelemetryFlow.update { it.copy(audio = updated) }
+    }
+
+    fun toggleMute() {
+        val updated = repository.toggleMusicMute()
+        systemTelemetryFlow.update { it.copy(audio = updated) }
+    }
+
+    fun createDefaultLauncherIntent(): Intent = repository.createDefaultLauncherIntent()
+
+    fun togglePin(app: AppEntry) {
+        viewModelScope.launch {
+            preferences.togglePinnedPackage(app.packageName)
+        }
+    }
+
+    fun hideApp(app: AppEntry) {
+        viewModelScope.launch {
+            preferences.hidePackage(app.packageName)
+        }
+    }
+
+    fun unhideApp(app: AppEntry) {
+        viewModelScope.launch {
+            preferences.unhidePackage(app.packageName)
+        }
+    }
+
+    fun setThemeMode(mode: LauncherThemeMode) {
+        viewModelScope.launch {
+            preferences.setThemeMode(mode)
+        }
+    }
+
+    fun setAccentStyle(style: LauncherAccentStyle) {
+        viewModelScope.launch {
+            preferences.setAccentStyle(style)
+        }
+    }
+
+    fun setUiScale(scale: Float) {
+        viewModelScope.launch {
+            preferences.setUiScale(scale)
+        }
+    }
+
+    fun setShowIcons(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!enabled) {
+                repository.clearIconCache()
+            }
+            preferences.setShowIcons(enabled)
+        }
+    }
+
+    fun setAutoLaunchSingleMatch(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAutoLaunchSingleMatch(enabled)
+        }
+    }
+
+    fun setUse24HourClock(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setUse24HourClock(enabled)
+        }
+    }
+
+    fun savePlayerCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch {
+            preferences.setPlayerCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetPlayerCardLayout() {
+        viewModelScope.launch {
+            preferences.resetPlayerCardLayout()
+        }
+    }
+
+    fun saveMapsCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch {
+            preferences.setMapsCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetMapsCardLayout() {
+        viewModelScope.launch {
+            preferences.resetMapsCardLayout()
+        }
+    }
+
+    fun getCachedMapTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? =
+        mapTileRepository.getCachedTile(style, zoom, x, y)
+
+    suspend fun loadMapTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? =
+        mapTileRepository.loadTile(style, zoom, x, y)
+
+    fun searchOnMaps(query: String) {
+        val trimmed = query.trim()
+        mapSearchJob?.cancel()
+        if (trimmed.isEmpty()) {
+            mapsStateFlow.update {
+                it.copy(
+                    searchQuery = "",
+                    destinationLabel = null,
+                    destinationLat = null,
+                    destinationLng = null,
+                    isSearching = false,
+                    searchNotFound = false,
+                    refreshNonce = it.refreshNonce + 1
+                )
+            }
+            return
+        }
+
+        mapsStateFlow.update {
+            it.copy(
+                searchQuery = trimmed,
+                isSearching = true,
+                searchNotFound = false
+            )
+        }
+
+        mapSearchJob = viewModelScope.launch {
+            val found = mapTileRepository.searchPlace(trimmed)
+            mapsStateFlow.update { current ->
+                if (found != null) {
+                    current.copy(
+                        destinationLabel = found.displayName,
+                        destinationLat = found.latitude,
+                        destinationLng = found.longitude,
+                        isSearching = false,
+                        searchNotFound = false,
+                        refreshNonce = current.refreshNonce + 1
+                    )
+                } else {
+                    current.copy(
+                        isSearching = false,
+                        searchNotFound = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleMapsLayer() {
+        mapsStateFlow.update {
+            it.copy(isSatellite = !it.isSatellite)
+        }
+    }
+
+    fun refreshMapsLocation() {
+        val permitted = locationRepository.hasLocationPermission()
+        val lastKnown = if (permitted) locationRepository.readBestLastKnownLocation() else null
+        mapsStateFlow.update {
+            it.copy(
+                hasLocationPermission = permitted,
+                searchQuery = "",
+                destinationLabel = null,
+                destinationLat = null,
+                destinationLng = null,
+                searchNotFound = false,
+                latitude = lastKnown?.first ?: it.latitude,
+                longitude = lastKnown?.second ?: it.longitude,
+                refreshNonce = it.refreshNonce + 1
+            )
+        }
+        if (permitted) {
+            locationRepository.requestSingleLocationUpdate { lat, lng ->
+                mapsStateFlow.update {
+                    it.copy(
+                        hasLocationPermission = true,
+                        latitude = lat,
+                        longitude = lng
+                    )
+                }
+            }
+        }
+    }
+
+    fun openExternalNavigation() {
+        val current = mapsStateFlow.value
+        val targetLat = current.destinationLat ?: current.latitude
+        val targetLng = current.destinationLng ?: current.longitude
+        if (!locationRepository.openExternalNavigation(current.searchQuery, targetLat, targetLng)) {
+            statusMessageFlow.value = "Google Maps"
+        }
+    }
+
+    fun startGpsSpeedTracking() {
+        val permitted = locationRepository.hasLocationPermission()
+        odometerStateFlow.update { it.copy(hasLocationPermission = permitted) }
+        if (!permitted) return
+
+        locationRepository.startSpeedTracking { sample ->
+            pendingOdometerMeters += sample.deltaDistanceMeters
+            if (pendingOdometerMeters >= 25.0) {
+                val wholeMeters = pendingOdometerMeters.toLong()
+                pendingOdometerMeters -= wholeMeters
+                viewModelScope.launch {
+                    preferences.addOdometerMeters(wholeMeters)
+                }
+            }
+
+            odometerStateFlow.update { current ->
+                current.copy(
+                    hasLocationPermission = true,
+                    hasGpsFix = true,
+                    speedKmh = sample.speedKmh,
+                    maxSpeedKmh = maxOf(current.maxSpeedKmh, sample.speedKmh),
+                    tripDistanceKm = current.tripDistanceKm + (sample.deltaDistanceMeters / 1000.0),
+                    accuracyMeters = sample.accuracyMeters
+                )
+            }
+
+            mapsStateFlow.update { current ->
+                current.copy(
+                    hasLocationPermission = true,
+                    latitude = sample.latitude,
+                    longitude = sample.longitude
+                )
+            }
+        }
+    }
+
+    fun stopGpsSpeedTracking() {
+        locationRepository.stopSpeedTracking()
+        if (pendingOdometerMeters >= 1.0) {
+            val wholeMeters = pendingOdometerMeters.toLong()
+            pendingOdometerMeters -= wholeMeters
+            viewModelScope.launch {
+                preferences.addOdometerMeters(wholeMeters)
+            }
+        }
+    }
+
+    fun resetTripOdometer() {
+        odometerStateFlow.update {
+            it.copy(
+                tripDistanceKm = 0.0,
+                maxSpeedKmh = it.speedKmh
+            )
+        }
+    }
+
+    fun saveOdometerCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch {
+            preferences.setOdometerCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetOdometerCardLayout() {
+        viewModelScope.launch {
+            preferences.resetOdometerCardLayout()
+        }
+    }
+
+    fun toggleEqualizerEnabled() {
+        val nextEnabled = !equalizerRepository.eqState.value.isEnabled
+        equalizerRepository.setEnabled(nextEnabled)
+        persistEqualizerConfig()
+    }
+
+    fun selectEqualizerPreset(preset: EqualizerPreset) {
+        equalizerRepository.selectPreset(preset)
+        persistEqualizerConfig()
+    }
+
+    fun cycleEqualizerPreset() {
+        equalizerRepository.cyclePreset()
+        persistEqualizerConfig()
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int, persist: Boolean = false) {
+        equalizerRepository.setBandLevel(bandIndex, levelMb)
+        if (persist) {
+            persistEqualizerConfig()
+        }
+    }
+
+    fun setEqualizerBassBoost(percent: Int, persist: Boolean = false) {
+        equalizerRepository.setBassBoostPercent(percent)
+        if (persist) {
+            persistEqualizerConfig()
+        }
+    }
+
+    fun resetEqualizerFlat() {
+        equalizerRepository.resetFlat()
+        persistEqualizerConfig()
+    }
+
+    fun persistEqualizerConfig() {
+        val eq = equalizerRepository.eqState.value
+        viewModelScope.launch {
+            preferences.setEqualizerAudioConfig(
+                enabled = eq.isEnabled,
+                presetId = eq.presetId,
+                bandLevelsMb = eq.bandLevelsMb,
+                bassBoostPercent = eq.bassBoostPercent
+            )
+        }
+    }
+
+    fun saveEqualizerCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch {
+            preferences.setEqualizerCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetEqualizerCardLayout() {
+        viewModelScope.launch {
+            preferences.resetEqualizerCardLayout()
+        }
+    }
+
+    fun saveClockCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch {
+            preferences.setClockCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetClockCardLayout() {
+        viewModelScope.launch {
+            preferences.resetClockCardLayout()
+        }
+    }
+
+    fun setCardVisible(card: com.example.ui.DashboardCard, visible: Boolean) {
+        viewModelScope.launch {
+            preferences.setCardVisible(card, visible)
+        }
+    }
+
+    fun setOdometerDisplayMode(mode: OdometerDisplayMode) {
+        viewModelScope.launch {
+            preferences.setOdometerDisplayMode(mode)
+        }
+    }
+
+    fun resetAllCardsAndLayouts() {
+        viewModelScope.launch {
+            preferences.resetAllCardsAndLayouts()
+        }
+    }
+
+    private fun readInitialMapsState(): CarMapsUiState {
+        val permitted = locationRepository.hasLocationPermission()
+        val lastKnown = if (permitted) locationRepository.readBestLastKnownLocation() else null
+        return CarMapsUiState(
+            hasLocationPermission = permitted,
+            latitude = lastKnown?.first,
+            longitude = lastKnown?.second
+        )
+    }
+
+    fun setStartOnBoot(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setStartOnBoot(enabled)
+            val componentName = ComponentName(appContext, BootReceiver::class.java)
+            val newState = if (enabled) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            runCatching {
+                appContext.packageManager.setComponentEnabledSetting(
+                    componentName,
+                    newState,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
+    }
+
+    private fun registerReceivers() {
+        val systemFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction("android.media.VOLUME_CHANGED_ACTION")
+        }
+        ContextCompat.registerReceiver(
+            appContext,
+            systemEventReceiver,
+            systemFilter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+
+        val packageFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(
+            appContext,
+            packageChangeReceiver,
+            packageFilter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+    }
+
+    private fun readInitialTelemetry(): TelemetrySnapshot {
+        val batteryIntent = appContext.registerReceiver(
+            null,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        )
+        val (pct, charging) = extractBatteryInfo(batteryIntent)
+        return TelemetrySnapshot(
+            nowMillis = System.currentTimeMillis(),
+            batteryPercent = pct,
+            isCharging = charging,
+            isDefaultHome = repository.isDefaultLauncher(),
+            memoryUsageMb = computeUsedMemoryMb(),
+            audio = repository.getAudioSnapshot()
+        )
+    }
+
+    private fun refreshClockAndMemory() {
+        systemTelemetryFlow.update {
+            it.copy(
+                nowMillis = System.currentTimeMillis(),
+                memoryUsageMb = computeUsedMemoryMb()
+            )
+        }
+    }
+
+    private fun updateBatteryFromIntent(intent: Intent) {
+        val (pct, charging) = extractBatteryInfo(intent)
+        systemTelemetryFlow.update {
+            it.copy(batteryPercent = pct, isCharging = charging)
+        }
+    }
+
+    private fun extractBatteryInfo(intent: Intent?): Pair<Int, Boolean> {
+        if (intent == null) return -1 to false
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        return pct to charging
+    }
+
+    private fun computeUsedMemoryMb(): Long {
+        val runtime = Runtime.getRuntime()
+        val usedBytes = runtime.totalMemory() - runtime.freeMemory()
+        return (usedBytes / (1024L * 1024L)).coerceAtLeast(1L)
+    }
+
+    private fun formatClock(millis: Long, use24h: Boolean): String {
+        val pattern = if (use24h) "HH:mm" else "h:mm a"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+    }
+
+    private fun formatDate(millis: Long): String {
+        val raw = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(millis))
+        return raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        mediaRepository.release()
+        locationRepository.release()
+        equalizerRepository.release()
+        runCatching { appContext.unregisterReceiver(systemEventReceiver) }
+        runCatching { appContext.unregisterReceiver(packageChangeReceiver) }
+    }
+
+    private data class CoreCombineState(
+        val installed: List<AppEntry>,
+        val settings: LauncherSettingsState,
+        val query: String,
+        val loading: Boolean,
+        val telemetry: TelemetrySnapshot
+    )
+
+    private data class SecondaryCombineState(
+        val lyrics: LyricsUiState,
+        val maps: CarMapsUiState,
+        val odometer: OdometerUiState,
+        val equalizer: CarEqualizerUiState
+    )
+
+    private data class TelemetrySnapshot(
+        val nowMillis: Long,
+        val batteryPercent: Int,
+        val isCharging: Boolean,
+        val isDefaultHome: Boolean,
+        val memoryUsageMb: Long,
+        val audio: CarAudioSnapshot
+    )
+}

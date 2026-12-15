@@ -1,0 +1,1459 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BluetoothConnected
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.launcher.CarAudioSnapshot
+import com.example.launcher.EqualizerPreset
+import com.example.launcher.LauncherUiState
+import com.example.launcher.MapTileStyle
+import com.example.launcher.MediaPlayerUiState
+import com.example.launcher.OdometerDisplayMode
+import com.example.ui.theme.LauncherThemeMode
+import kotlin.math.roundToInt
+
+@Composable
+fun HomeScreen(
+    uiState: LauncherUiState,
+    onMediaPrevious: () -> Unit,
+    onMediaRewind10: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaForward10: () -> Unit,
+    onMediaNext: () -> Unit,
+    onVolumeDown: () -> Unit,
+    onVolumeUp: () -> Unit,
+    onToggleMute: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenYouTubeMusic: () -> Unit,
+    onGrantNotificationAccess: () -> Unit,
+    onLoadLyrics: (Boolean) -> Unit,
+    onClearLyrics: () -> Unit,
+    onSavePlayerLayout: (Float, Float, Float, Float) -> Unit,
+    onResetPlayerLayout: () -> Unit,
+    onSearchOnMaps: (String) -> Unit,
+    onToggleMapsLayer: () -> Unit,
+    onRefreshMapsLocation: () -> Unit,
+    onOpenExternalNavigation: () -> Unit,
+    onSaveMapsLayout: (Float, Float, Float, Float) -> Unit,
+    onResetMapsLayout: () -> Unit,
+    getCachedMapTile: (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
+    loadMapTile: suspend (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
+    onResetTripOdometer: () -> Unit,
+    onSaveOdometerLayout: (Float, Float, Float, Float) -> Unit,
+    onResetOdometerLayout: () -> Unit,
+    onChangeOdometerDisplayMode: (OdometerDisplayMode) -> Unit,
+    onToggleEqualizerEnabled: () -> Unit,
+    onSelectEqualizerPreset: (EqualizerPreset) -> Unit,
+    onCycleEqualizerPreset: () -> Unit,
+    onEqualizerBandChange: (Int, Int, Boolean) -> Unit,
+    onEqualizerBassBoostChange: (Int, Boolean) -> Unit,
+    onResetEqualizerFlat: () -> Unit,
+    onSaveEqualizerLayout: (Float, Float, Float, Float) -> Unit,
+    onResetEqualizerLayout: () -> Unit,
+    onSaveClockLayout: (Float, Float, Float, Float) -> Unit,
+    onResetClockLayout: () -> Unit,
+    onRemoveCard: (DashboardCard) -> Unit,
+    onOpenSettings: () -> Unit,
+    onGestureLockChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    @Suppress("UNUSED_VARIABLE")
+    val unusedTripReset = onResetTripOdometer
+    val media = uiState.media
+    val audio = uiState.audio
+    val isPlaying = media.isPlaying || audio.isMusicActive
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val visibleCards = uiState.settings.visibleCards()
+
+    var activeLayouts by remember { mutableStateOf(CardLayoutSolver.DEFAULT_LAYOUTS) }
+    var maximizedCard by remember { mutableStateOf<DashboardCard?>(null) }
+    var cardOrder by remember {
+        mutableStateOf(
+            listOf(
+                DashboardCard.CLOCK,
+                DashboardCard.EQUALIZER,
+                DashboardCard.MAPS,
+                DashboardCard.ODOMETER,
+                DashboardCard.PLAYER
+            )
+        )
+    }
+    var movingCard by remember { mutableStateOf<DashboardCard?>(null) }
+    var resizingCard by remember { mutableStateOf<DashboardCard?>(null) }
+    var isMapViewportGesturing by remember { mutableStateOf(false) }
+    var isEqualizerSliderGesturing by remember { mutableStateOf(false) }
+
+    fun handleRemoveCard(card: DashboardCard) {
+        if (maximizedCard == card) maximizedCard = null
+        if (movingCard == card) movingCard = null
+        if (resizingCard == card) resizingCard = null
+        onRemoveCard(card)
+    }
+
+    LaunchedEffect(visibleCards) {
+        if (maximizedCard != null && maximizedCard !in visibleCards) {
+            maximizedCard = null
+        }
+    }
+
+    fun bringToFront(card: DashboardCard) {
+        if (cardOrder.lastOrNull() != card) {
+            cardOrder = cardOrder.filterNot { it == card } + card
+        }
+    }
+
+    fun zIndexFor(card: DashboardCard): Float {
+        if (maximizedCard == card) return 5f
+        if (maximizedCard != null) return 0f
+        return (cardOrder.indexOf(card) + 1).toFloat()
+    }
+
+    fun saveLayoutFor(card: DashboardCard, layout: NormalizedCardLayout) {
+        when (card) {
+            DashboardCard.PLAYER -> onSavePlayerLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
+            DashboardCard.MAPS -> onSaveMapsLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
+            DashboardCard.ODOMETER -> onSaveOdometerLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
+            DashboardCard.EQUALIZER -> onSaveEqualizerLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
+            DashboardCard.CLOCK -> onSaveClockLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
+        }
+    }
+
+    val isPlayerMaximized = maximizedCard == DashboardCard.PLAYER
+    val isMapsMaximized = maximizedCard == DashboardCard.MAPS
+    val isOdometerMaximized = maximizedCard == DashboardCard.ODOMETER
+    val isEqualizerMaximized = maximizedCard == DashboardCard.EQUALIZER
+    val isClockMaximized = maximizedCard == DashboardCard.CLOCK
+    val isPlayerMoving = movingCard == DashboardCard.PLAYER
+    val isPlayerResizing = resizingCard == DashboardCard.PLAYER
+
+    LaunchedEffect(movingCard, resizingCard, isMapViewportGesturing, isEqualizerSliderGesturing) {
+        onGestureLockChanged(
+            movingCard != null ||
+                resizingCard != null ||
+                isMapViewportGesturing ||
+                isEqualizerSliderGesturing
+        )
+    }
+
+    BackHandler(enabled = maximizedCard != null) {
+        maximizedCard = null
+    }
+
+    LaunchedEffect(isPlayerMaximized, media.trackTitle, media.trackArtist) {
+        if (isPlayerMaximized) {
+            onLoadLyrics(false)
+        } else {
+            onClearLyrics()
+        }
+    }
+
+    val playerLayout = activeLayouts.getValue(DashboardCard.PLAYER)
+    val targetWidthFrac = if (isPlayerMaximized) 1f else playerLayout.widthFraction
+    val targetHeightFrac = if (isPlayerMaximized) 1f else playerLayout.heightFraction
+    val targetPosXFrac = if (isPlayerMaximized) 0f else playerLayout.posXFraction
+    val targetPosYFrac = if (isPlayerMaximized) 0f else playerLayout.posYFraction
+
+    val animSpec = spring<Float>(stiffness = Spring.StiffnessMediumLow)
+    val animWidthFrac by animateFloatAsState(targetValue = targetWidthFrac, animationSpec = animSpec, label = "cardW")
+    val animHeightFrac by animateFloatAsState(targetValue = targetHeightFrac, animationSpec = animSpec, label = "cardH")
+    val animPosXFrac by animateFloatAsState(targetValue = targetPosXFrac, animationSpec = animSpec, label = "cardX")
+    val animPosYFrac by animateFloatAsState(targetValue = targetPosYFrac, animationSpec = animSpec, label = "cardY")
+
+    val activeWidthFrac = if (isPlayerMoving || isPlayerResizing) targetWidthFrac else animWidthFrac
+    val activeHeightFrac = if (isPlayerMoving || isPlayerResizing) targetHeightFrac else animHeightFrac
+    val activePosXFrac = if (isPlayerMoving || isPlayerResizing) targetPosXFrac else animPosXFrac
+    val activePosYFrac = if (isPlayerMoving || isPlayerResizing) targetPosYFrac else animPosYFrac
+
+    val outerPadH by animateDpAsState(
+        targetValue = if (maximizedCard != null) 10.dp else 28.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "outerPadH"
+    )
+    val outerPadV by animateDpAsState(
+        targetValue = if (maximizedCard != null) 8.dp else 18.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "outerPadV"
+    )
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .padding(horizontal = outerPadH, vertical = outerPadV),
+        contentAlignment = Alignment.TopStart
+    ) {
+        val availWidth = maxWidth
+        val availHeight = maxHeight
+
+        val minWidthDp = (availWidth * 0.24f).coerceAtLeast(160.dp).coerceAtMost(availWidth)
+        val minHeightDp = (availHeight * 0.24f).coerceAtLeast(110.dp).coerceAtMost(availHeight)
+
+        val availWidthPx = with(density) { availWidth.toPx() }.coerceAtLeast(1f)
+        val availHeightPx = with(density) { availHeight.toPx() }.coerceAtLeast(1f)
+        val minWidthPx = with(density) { minWidthDp.toPx() }.coerceAtMost(availWidthPx)
+        val minHeightPx = with(density) { minHeightDp.toPx() }.coerceAtMost(availHeightPx)
+        val gapPx = with(density) { 10.dp.toPx() }
+
+        LaunchedEffect(
+            uiState.settings.showPlayerCard,
+            uiState.settings.showMapsCard,
+            uiState.settings.showOdometerCard,
+            uiState.settings.showEqualizerCard,
+            uiState.settings.showClockCard,
+            uiState.settings.playerWidthFraction,
+            uiState.settings.playerHeightFraction,
+            uiState.settings.playerPosXFraction,
+            uiState.settings.playerPosYFraction,
+            uiState.settings.mapsWidthFraction,
+            uiState.settings.mapsHeightFraction,
+            uiState.settings.mapsPosXFraction,
+            uiState.settings.mapsPosYFraction,
+            uiState.settings.odometerWidthFraction,
+            uiState.settings.odometerHeightFraction,
+            uiState.settings.odometerPosXFraction,
+            uiState.settings.odometerPosYFraction,
+            uiState.settings.equalizerWidthFraction,
+            uiState.settings.equalizerHeightFraction,
+            uiState.settings.equalizerPosXFraction,
+            uiState.settings.equalizerPosYFraction,
+            uiState.settings.clockWidthFraction,
+            uiState.settings.clockHeightFraction,
+            uiState.settings.clockPosXFraction,
+            uiState.settings.clockPosYFraction,
+            availWidthPx,
+            availHeightPx
+        ) {
+            if (movingCard == null && resizingCard == null && availWidthPx > 1f && availHeightPx > 1f) {
+                val raw = mapOf(
+                    DashboardCard.PLAYER to NormalizedCardLayout(
+                        uiState.settings.playerWidthFraction,
+                        uiState.settings.playerHeightFraction,
+                        uiState.settings.playerPosXFraction,
+                        uiState.settings.playerPosYFraction
+                    ),
+                    DashboardCard.MAPS to NormalizedCardLayout(
+                        uiState.settings.mapsWidthFraction,
+                        uiState.settings.mapsHeightFraction,
+                        uiState.settings.mapsPosXFraction,
+                        uiState.settings.mapsPosYFraction
+                    ),
+                    DashboardCard.ODOMETER to NormalizedCardLayout(
+                        uiState.settings.odometerWidthFraction,
+                        uiState.settings.odometerHeightFraction,
+                        uiState.settings.odometerPosXFraction,
+                        uiState.settings.odometerPosYFraction
+                    ),
+                    DashboardCard.EQUALIZER to NormalizedCardLayout(
+                        uiState.settings.equalizerWidthFraction,
+                        uiState.settings.equalizerHeightFraction,
+                        uiState.settings.equalizerPosXFraction,
+                        uiState.settings.equalizerPosYFraction
+                    ),
+                    DashboardCard.CLOCK to NormalizedCardLayout(
+                        uiState.settings.clockWidthFraction,
+                        uiState.settings.clockHeightFraction,
+                        uiState.settings.clockPosXFraction,
+                        uiState.settings.clockPosYFraction
+                    )
+                )
+                val visibleRawBounds = visibleCards.map { card ->
+                    CardLayoutSolver.toBoundsPx(raw.getValue(card), availWidthPx, availHeightPx, minWidthPx, minHeightPx)
+                }
+                val hadOverlap = CardLayoutSolver.hasAnyOverlap(visibleRawBounds, gapPx)
+                val resolvedVisible = CardLayoutSolver.resolveAllNonOverlapping(
+                    layouts = raw,
+                    availW = availWidthPx,
+                    availH = availHeightPx,
+                    minW = minWidthPx,
+                    minH = minHeightPx,
+                    minGapPx = gapPx,
+                    visibleCards = visibleCards
+                )
+                activeLayouts = raw + resolvedVisible
+                if (hadOverlap) {
+                    resolvedVisible.forEach { (card, layout) -> saveLayoutFor(card, layout) }
+                }
+            }
+        }
+
+        fun startMove(card: DashboardCard) {
+            bringToFront(card)
+            if (maximizedCard == card) {
+                maximizedCard = null
+            }
+            movingCard = card
+        }
+
+        fun dragMove(card: DashboardCard, dx: Float, dy: Float) {
+            val current = CardLayoutSolver.toBoundsPx(
+                activeLayouts.getValue(card),
+                availWidthPx,
+                availHeightPx,
+                minWidthPx,
+                minHeightPx
+            )
+            val others = (visibleCards - card).map { otherCard ->
+                CardLayoutSolver.toBoundsPx(
+                    activeLayouts[otherCard] ?: CardLayoutSolver.DEFAULT_LAYOUTS.getValue(otherCard),
+                    availWidthPx,
+                    availHeightPx,
+                    minWidthPx,
+                    minHeightPx
+                )
+            }
+            val next = CardLayoutSolver.moveWithoutOverlap(
+                moving = current,
+                others = others,
+                dragDx = dx,
+                dragDy = dy,
+                availW = availWidthPx,
+                availH = availHeightPx,
+                minGapPx = gapPx
+            )
+            activeLayouts = activeLayouts + (card to CardLayoutSolver.toNormalized(next, availWidthPx, availHeightPx, minWidthPx, minHeightPx))
+        }
+
+        fun endMove(card: DashboardCard) {
+            movingCard = null
+            saveLayoutFor(card, activeLayouts.getValue(card))
+        }
+
+        fun startResize(card: DashboardCard) {
+            bringToFront(card)
+            if (maximizedCard == card) {
+                maximizedCard = null
+            }
+            resizingCard = card
+        }
+
+        fun dragResize(card: DashboardCard, dx: Float, dy: Float) {
+            val current = CardLayoutSolver.toBoundsPx(
+                activeLayouts.getValue(card),
+                availWidthPx,
+                availHeightPx,
+                minWidthPx,
+                minHeightPx
+            )
+            val others = (visibleCards - card).map { otherCard ->
+                CardLayoutSolver.toBoundsPx(
+                    activeLayouts[otherCard] ?: CardLayoutSolver.DEFAULT_LAYOUTS.getValue(otherCard),
+                    availWidthPx,
+                    availHeightPx,
+                    minWidthPx,
+                    minHeightPx
+                )
+            }
+            val next = CardLayoutSolver.resizeWithoutOverlap(
+                resizing = current,
+                others = others,
+                dragDx = dx,
+                dragDy = dy,
+                availW = availWidthPx,
+                availH = availHeightPx,
+                minW = minWidthPx,
+                minH = minHeightPx,
+                minGapPx = gapPx
+            )
+            activeLayouts = activeLayouts + (card to CardLayoutSolver.toNormalized(next, availWidthPx, availHeightPx, minWidthPx, minHeightPx))
+        }
+
+        fun endResize(card: DashboardCard) {
+            resizingCard = null
+            saveLayoutFor(card, activeLayouts.getValue(card))
+        }
+
+        fun resetCard(card: DashboardCard) {
+            bringToFront(card)
+            maximizedCard = null
+            val candidate = activeLayouts + (card to CardLayoutSolver.DEFAULT_LAYOUTS.getValue(card))
+            val resolvedVisible = CardLayoutSolver.resolveAllNonOverlapping(
+                layouts = candidate,
+                availW = availWidthPx,
+                availH = availHeightPx,
+                minW = minWidthPx,
+                minH = minHeightPx,
+                minGapPx = gapPx,
+                visibleCards = visibleCards
+            )
+            activeLayouts = candidate + resolvedVisible
+            when (card) {
+                DashboardCard.PLAYER -> onResetPlayerLayout()
+                DashboardCard.MAPS -> onResetMapsLayout()
+                DashboardCard.ODOMETER -> onResetOdometerLayout()
+                DashboardCard.EQUALIZER -> onResetEqualizerLayout()
+                DashboardCard.CLOCK -> onResetClockLayout()
+            }
+            resolvedVisible.forEach { (c, layout) ->
+                if (c != card) saveLayoutFor(c, layout)
+            }
+        }
+
+        val currentStartPlayerMove by androidx.compose.runtime.rememberUpdatedState { startMove(DashboardCard.PLAYER) }
+        val currentDragPlayerMove by androidx.compose.runtime.rememberUpdatedState { dx: Float, dy: Float ->
+            dragMove(DashboardCard.PLAYER, dx, dy)
+        }
+        val currentEndPlayerMove by androidx.compose.runtime.rememberUpdatedState { endMove(DashboardCard.PLAYER) }
+        val currentStartPlayerResize by androidx.compose.runtime.rememberUpdatedState { startResize(DashboardCard.PLAYER) }
+        val currentDragPlayerResize by androidx.compose.runtime.rememberUpdatedState { dx: Float, dy: Float ->
+            dragResize(DashboardCard.PLAYER, dx, dy)
+        }
+        val currentEndPlayerResize by androidx.compose.runtime.rememberUpdatedState { endResize(DashboardCard.PLAYER) }
+        val currentResetPlayer by androidx.compose.runtime.rememberUpdatedState { resetCard(DashboardCard.PLAYER) }
+
+        val cardWidthPx = (availWidthPx * activeWidthFrac).coerceIn(minWidthPx, availWidthPx)
+        val cardHeightPx = (availHeightPx * activeHeightFrac).coerceIn(minHeightPx, availHeightPx)
+
+        val cardWidth = with(density) { cardWidthPx.toDp() }
+        val cardHeight = with(density) { cardHeightPx.toDp() }
+
+        val maxFreeXPx = (availWidthPx - cardWidthPx).coerceAtLeast(0f)
+        val maxFreeYPx = (availHeightPx - cardHeightPx).coerceAtLeast(0f)
+
+        val offsetXPx = (maxFreeXPx * activePosXFrac).roundToInt()
+        val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
+
+        val activeBorderColor = when {
+            isPlayerMoving -> MaterialTheme.colorScheme.secondary
+            isPlayerResizing -> MaterialTheme.colorScheme.primary
+            uiState.settings.accentStyle.isNeon -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            else -> MaterialTheme.colorScheme.outline
+        }
+
+        val playerZ = zIndexFor(DashboardCard.PLAYER)
+        val mapsZ = zIndexFor(DashboardCard.MAPS)
+        val odometerZ = zIndexFor(DashboardCard.ODOMETER)
+        val equalizerZ = zIndexFor(DashboardCard.EQUALIZER)
+        val clockZ = zIndexFor(DashboardCard.CLOCK)
+
+        if (visibleCards.isEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .testTag("empty_dashboard_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DashboardCustomize,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.dashboard_empty_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.dashboard_empty_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("empty_dashboard_open_settings")
+                    ) {
+                        Text(text = stringResource(R.string.dashboard_empty_action))
+                    }
+                }
+            }
+        }
+
+        if (uiState.settings.showClockCard) {
+            ClockCard(
+                clockText = uiState.clockText,
+                dateText = uiState.dateText,
+                layout = activeLayouts.getValue(DashboardCard.CLOCK),
+                isMoving = movingCard == DashboardCard.CLOCK,
+                isResizing = resizingCard == DashboardCard.CLOCK,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isClockMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.CLOCK)
+                    maximizedCard = if (maximize) DashboardCard.CLOCK else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.CLOCK) },
+                onStartMove = { startMove(DashboardCard.CLOCK) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.CLOCK, dx, dy) },
+                onEndMove = { endMove(DashboardCard.CLOCK) },
+                onStartResize = { startResize(DashboardCard.CLOCK) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.CLOCK, dx, dy) },
+                onEndResize = { endResize(DashboardCard.CLOCK) },
+                onResetLayout = { resetCard(DashboardCard.CLOCK) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.CLOCK) },
+                modifier = Modifier.zIndex(clockZ)
+            )
+        }
+
+        if (uiState.settings.showMapsCard) {
+            GoogleMapsCard(
+                mapsState = uiState.maps,
+                layout = activeLayouts.getValue(DashboardCard.MAPS),
+                isMoving = movingCard == DashboardCard.MAPS,
+                isResizing = resizingCard == DashboardCard.MAPS,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isDarkTheme = uiState.settings.themeMode != LauncherThemeMode.LIGHT,
+                isMaximized = isMapsMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.MAPS)
+                    maximizedCard = if (maximize) DashboardCard.MAPS else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.MAPS) },
+                onSearchQuery = onSearchOnMaps,
+                onToggleLayer = onToggleMapsLayer,
+                onRefreshLocation = onRefreshMapsLocation,
+                onOpenNavigation = onOpenExternalNavigation,
+                onStartMove = { startMove(DashboardCard.MAPS) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.MAPS, dx, dy) },
+                onEndMove = { endMove(DashboardCard.MAPS) },
+                onStartResize = { startResize(DashboardCard.MAPS) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.MAPS, dx, dy) },
+                onEndResize = { endResize(DashboardCard.MAPS) },
+                onResetLayout = { resetCard(DashboardCard.MAPS) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.MAPS) },
+                onGestureLockChanged = { locked -> isMapViewportGesturing = locked },
+                getCachedMapTile = getCachedMapTile,
+                loadMapTile = loadMapTile,
+                modifier = Modifier.zIndex(mapsZ)
+            )
+        }
+
+        if (uiState.settings.showOdometerCard) {
+            OdometerCard(
+                odometerState = uiState.odometer,
+                displayMode = uiState.settings.odometerDisplayMode,
+                layout = activeLayouts.getValue(DashboardCard.ODOMETER),
+                isMoving = movingCard == DashboardCard.ODOMETER,
+                isResizing = resizingCard == DashboardCard.ODOMETER,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isOdometerMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onChangeDisplayMode = onChangeOdometerDisplayMode,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.ODOMETER)
+                    maximizedCard = if (maximize) DashboardCard.ODOMETER else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.ODOMETER) },
+                onRequestGpsPermission = onRefreshMapsLocation,
+                onStartMove = { startMove(DashboardCard.ODOMETER) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.ODOMETER, dx, dy) },
+                onEndMove = { endMove(DashboardCard.ODOMETER) },
+                onStartResize = { startResize(DashboardCard.ODOMETER) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.ODOMETER, dx, dy) },
+                onEndResize = { endResize(DashboardCard.ODOMETER) },
+                onResetLayout = { resetCard(DashboardCard.ODOMETER) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.ODOMETER) },
+                modifier = Modifier.zIndex(odometerZ)
+            )
+        }
+
+        if (uiState.settings.showEqualizerCard) {
+            EqualizerCard(
+                eqState = uiState.equalizer,
+                layout = activeLayouts.getValue(DashboardCard.EQUALIZER),
+                isMoving = movingCard == DashboardCard.EQUALIZER,
+                isResizing = resizingCard == DashboardCard.EQUALIZER,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isEqualizerMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.EQUALIZER)
+                    maximizedCard = if (maximize) DashboardCard.EQUALIZER else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.EQUALIZER) },
+                onToggleEnabled = onToggleEqualizerEnabled,
+                onSelectPreset = onSelectEqualizerPreset,
+                onCyclePreset = onCycleEqualizerPreset,
+                onBandLevelChange = onEqualizerBandChange,
+                onBassBoostChange = onEqualizerBassBoostChange,
+                onResetFlat = onResetEqualizerFlat,
+                onStartMove = { startMove(DashboardCard.EQUALIZER) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.EQUALIZER, dx, dy) },
+                onEndMove = { endMove(DashboardCard.EQUALIZER) },
+                onStartResize = { startResize(DashboardCard.EQUALIZER) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.EQUALIZER, dx, dy) },
+                onEndResize = { endResize(DashboardCard.EQUALIZER) },
+                onResetLayout = { resetCard(DashboardCard.EQUALIZER) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.EQUALIZER) },
+                onGestureLockChanged = { locked -> isEqualizerSliderGesturing = locked },
+                modifier = Modifier.zIndex(equalizerZ)
+            )
+        }
+
+        if (uiState.settings.showPlayerCard) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(
+                width = if (isPlayerMoving || isPlayerResizing) 2.dp else if (uiState.settings.accentStyle.isNeon) 1.5.dp else 1.dp,
+                color = activeBorderColor
+            ),
+            modifier = Modifier
+                .zIndex(playerZ)
+                .offset { IntOffset(offsetXPx, offsetYPx) }
+                .size(width = cardWidth, height = cardHeight)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            bringToFront(DashboardCard.PLAYER)
+                            if (isPlayerMaximized) {
+                                maximizedCard = null
+                            }
+                        },
+                        onDoubleTap = {
+                            bringToFront(DashboardCard.PLAYER)
+                            maximizedCard = if (isPlayerMaximized) null else DashboardCard.PLAYER
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            currentStartPlayerMove()
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDragEnd = { currentEndPlayerMove() },
+                        onDragCancel = { currentEndPlayerMove() },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            currentDragPlayerMove(dragAmount.x, dragAmount.y)
+                        }
+                    )
+                }
+                .testTag("bluetooth_music_player_card")
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val showSplitLyrics = isPlayerMaximized && maxWidth >= 520.dp
+                val controlsWidth = if (showSplitLyrics) maxWidth * 0.46f else maxWidth
+                val scale = minOf(controlsWidth / 540.dp, maxHeight / 270.dp).coerceIn(0.55f, 1.55f)
+                val padH = (20f * scale).dp
+                val padV = (16f * scale).dp
+
+                val topContentPad = if (isPlayerMaximized) maxOf(padV, 34.dp) else padV
+
+                        val playerMoveHandle: @Composable () -> Unit = {
+                            val moveDesc = stringResource(R.string.card_move_cd)
+                            Box(
+                                modifier = Modifier
+                                    .size((34f * scale).dp.coerceAtLeast(32.dp))
+                                    .semantics { contentDescription = moveDesc }
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { currentStartPlayerMove() },
+                                            onDragEnd = { currentEndPlayerMove() },
+                                            onDragCancel = { currentEndPlayerMove() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentDragPlayerMove(dragAmount.x, dragAmount.y)
+                                            }
+                                        )
+                                    }
+                                    .testTag("player_move_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = moveDesc,
+                                    tint = if (isPlayerMoving) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((17f * scale).dp)
+                                )
+                            }
+                        }
+
+                if (showSplitLyrics) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = padH, end = padH, top = topContentPad, bottom = padV),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayerControlsPane(
+                            media = media,
+                            audio = audio,
+                            isPlaying = isPlaying,
+                            scale = scale,
+                            reserveResizeCornerSpace = false,
+                            moveHandle = playerMoveHandle,
+                            onMediaPrevious = onMediaPrevious,
+                            onMediaRewind10 = onMediaRewind10,
+                            onMediaPlayPause = onMediaPlayPause,
+                            onMediaForward10 = onMediaForward10,
+                            onMediaNext = onMediaNext,
+                            onVolumeDown = onVolumeDown,
+                            onVolumeUp = onVolumeUp,
+                            onToggleMute = onToggleMute,
+                            onOpenBluetoothSettings = onOpenBluetoothSettings,
+                            onOpenYouTubeMusic = onOpenYouTubeMusic,
+                            onGrantNotificationAccess = onGrantNotificationAccess,
+                            onRemoveCard = { handleRemoveCard(DashboardCard.PLAYER) },
+                            modifier = Modifier
+                                .weight(0.46f)
+                                .fillMaxHeight()
+                        )
+
+                        AnimatedVisibility(
+                            visible = isPlayerMaximized,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .weight(0.54f)
+                                .fillMaxHeight()
+                        ) {
+                            LyricsPanel(
+                                lyricsState = uiState.lyrics,
+                                media = media,
+                                isPlaying = isPlaying,
+                                isMaximized = isPlayerMaximized,
+                                onGrantNotificationAccess = onGrantNotificationAccess,
+                                onOpenYouTubeMusic = onOpenYouTubeMusic,
+                                onRetry = { onLoadLyrics(true) },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 8.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = padH, end = padH, top = topContentPad, bottom = padV),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PlayerControlsPane(
+                            media = media,
+                            audio = audio,
+                            isPlaying = isPlaying,
+                            scale = scale,
+                            reserveResizeCornerSpace = !isPlayerMaximized,
+                            moveHandle = playerMoveHandle,
+                            onMediaPrevious = onMediaPrevious,
+                            onMediaRewind10 = onMediaRewind10,
+                            onMediaPlayPause = onMediaPlayPause,
+                            onMediaForward10 = onMediaForward10,
+                            onMediaNext = onMediaNext,
+                            onVolumeDown = onVolumeDown,
+                            onVolumeUp = onVolumeUp,
+                            onToggleMute = onToggleMute,
+                            onOpenBluetoothSettings = onOpenBluetoothSettings,
+                            onOpenYouTubeMusic = onOpenYouTubeMusic,
+                            onGrantNotificationAccess = onGrantNotificationAccess,
+                            onRemoveCard = { handleRemoveCard(DashboardCard.PLAYER) },
+                            modifier = if (isPlayerMaximized) {
+                                Modifier.weight(0.52f).fillMaxWidth()
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
+                        )
+
+                        if (isPlayerMaximized) {
+                            LyricsPanel(
+                                lyricsState = uiState.lyrics,
+                                media = media,
+                                isPlaying = isPlaying,
+                                isMaximized = isPlayerMaximized,
+                                onGrantNotificationAccess = onGrantNotificationAccess,
+                                onOpenYouTubeMusic = onOpenYouTubeMusic,
+                                onRetry = { onLoadLyrics(true) },
+                                modifier = Modifier
+                                    .weight(0.48f)
+                                    .fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                // Live Move, Resize, or Restore Maximized Pill
+                if (isPlayerMoving || isPlayerResizing) {
+                    Surface(
+                        color = if (isPlayerMoving) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.primary,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isPlayerMoving) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = if (isPlayerMoving) {
+                                    stringResource(R.string.player_moving_badge)
+                                } else {
+                                    "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isPlayerMoving) MaterialTheme.colorScheme.onSecondary
+                                else MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                } else if (isPlayerMaximized) {
+                    Surface(
+                        onClick = { maximizedCard = null },
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                            .testTag("player_restore_size_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloseFullscreen,
+                                contentDescription = stringResource(R.string.player_restore_size),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.player_restore_size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                // Corner Resize Grip
+                val resizeDesc = stringResource(R.string.player_resize_cd)
+                val gripColor = if (isPlayerResizing) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                        .semantics { contentDescription = resizeDesc }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = { currentResetPlayer() }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { currentStartPlayerResize() },
+                                onDragEnd = { currentEndPlayerResize() },
+                                onDragCancel = { currentEndPlayerResize() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentDragPlayerResize(dragAmount.x, dragAmount.y)
+                                }
+                            )
+                        }
+                        .testTag("card_resize_handle"),
+                    contentAlignment = Alignment.BottomEnd
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(16.dp)
+                    ) {
+                        val strokePx = 2.2.dp.toPx()
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.2f, size.height),
+                            end = Offset(size.width, size.height * 0.2f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.6f, size.height),
+                            end = Offset(size.width, size.height * 0.6f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun PlayerControlsPane(
+    media: MediaPlayerUiState,
+    audio: CarAudioSnapshot,
+    isPlaying: Boolean,
+    scale: Float,
+    reserveResizeCornerSpace: Boolean,
+    moveHandle: @Composable () -> Unit,
+    onMediaPrevious: () -> Unit,
+    onMediaRewind10: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaForward10: () -> Unit,
+    onMediaNext: () -> Unit,
+    onVolumeDown: () -> Unit,
+    onVolumeUp: () -> Unit,
+    onToggleMute: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenYouTubeMusic: () -> Unit,
+    onGrantNotificationAccess: () -> Unit,
+    onRemoveCard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // 1. Header: Bluetooth Status + YouTube Music Chip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onOpenBluetoothSettings,
+                color = if (media.isBluetoothConnected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                shape = CircleShape,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .testTag("bt_status_chip")
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = (11f * scale).dp,
+                        vertical = (6f * scale).dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((6f * scale).dp)
+                ) {
+                    Icon(
+                        imageVector = if (media.isBluetoothConnected) {
+                            Icons.Outlined.BluetoothConnected
+                        } else {
+                            Icons.Outlined.Bluetooth
+                        },
+                        contentDescription = stringResource(R.string.car_bluetooth),
+                        tint = if (media.isBluetoothConnected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size((15f * scale).dp)
+                    )
+                    Text(
+                        text = media.bluetoothDeviceName?.let {
+                            stringResource(R.string.bt_connected_format, it)
+                        } ?: stringResource(R.string.bt_ready),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = (12f * scale).sp,
+                            lineHeight = (15f * scale).sp
+                        ),
+                        color = if (media.isBluetoothConnected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width((6f * scale).dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((4f * scale).dp)
+            ) {
+                moveHandle()
+
+                Surface(
+                    onClick = onOpenYouTubeMusic,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.testTag("open_yt_music_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = (11f * scale).dp,
+                            vertical = (6f * scale).dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((6f * scale).dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size((15f * scale).dp)
+                        )
+                        Text(
+                            text = media.sourceAppLabel ?: stringResource(R.string.ytm_open_app),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = (12f * scale).sp,
+                                lineHeight = (15f * scale).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onRemoveCard,
+                    modifier = Modifier
+                        .size((32f * scale).dp.coerceAtLeast(30.dp))
+                        .testTag("player_remove_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.card_remove_cd),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size((16f * scale).dp)
+                    )
+                }
+            }
+        }
+
+        // 2. Now Playing: Album Art + Track Title & Artist
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((14f * scale).dp)
+        ) {
+            val artSize = (68f * scale).dp
+            val artCorner = (12f * scale).dp
+            val albumArt = media.albumArt
+            if (albumArt != null) {
+                Image(
+                    bitmap = albumArt,
+                    contentDescription = media.trackTitle ?: stringResource(R.string.bt_player_title),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(artSize)
+                        .clip(RoundedCornerShape(artCorner))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .clip(RoundedCornerShape(artCorner))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MusicNote,
+                        contentDescription = stringResource(R.string.bt_player_title),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size((32f * scale).dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy((3f * scale).dp)
+            ) {
+                Text(
+                    text = media.trackTitle ?: stringResource(R.string.ytm_no_track),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = (19f * scale).sp,
+                        lineHeight = (24f * scale).sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("player_track_title")
+                )
+
+                val subtitleText = listOfNotNull(media.trackArtist, media.trackAlbum)
+                    .joinToString(" · ")
+                    .ifEmpty { stringResource(R.string.ytm_tap_play_hint) }
+
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = (13.5f * scale).sp,
+                        lineHeight = (18f * scale).sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("player_track_subtitle")
+                )
+
+                if (!media.hasNotificationAccess) {
+                    Surface(
+                        onClick = onGrantNotificationAccess,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape((8f * scale).dp),
+                        modifier = Modifier
+                            .padding(top = (2f * scale).dp)
+                            .testTag("grant_media_access_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = (9f * scale).dp,
+                                vertical = (4f * scale).dp
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((5f * scale).dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size((13f * scale).dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.ytm_grant_access),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = (11.5f * scale).sp,
+                                    lineHeight = (14f * scale).sp
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Transport Controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val sideBtnSize = (46f * scale).dp
+            val seekBtnSize = (42f * scale).dp
+            val playBtnSize = (56f * scale).dp
+
+            FilledTonalIconButton(
+                onClick = onMediaPrevious,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier
+                    .size(sideBtnSize)
+                    .testTag("player_prev_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = stringResource(R.string.car_prev_cd),
+                    modifier = Modifier.size((25f * scale).dp)
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = onMediaRewind10,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier
+                    .size(seekBtnSize)
+                    .testTag("player_rewind_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Replay10,
+                    contentDescription = stringResource(R.string.car_rewind_cd),
+                    modifier = Modifier.size((22f * scale).dp)
+                )
+            }
+
+            FilledIconButton(
+                onClick = onMediaPlayPause,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .size(playBtnSize)
+                    .testTag("player_play_pause_button")
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(R.string.car_play_pause_cd),
+                    modifier = Modifier.size((30f * scale).dp)
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = onMediaForward10,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier
+                    .size(seekBtnSize)
+                    .testTag("player_forward_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Forward10,
+                    contentDescription = stringResource(R.string.car_forward_cd),
+                    modifier = Modifier.size((22f * scale).dp)
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = onMediaNext,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier
+                    .size(sideBtnSize)
+                    .testTag("player_next_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = stringResource(R.string.car_next_cd),
+                    modifier = Modifier.size((25f * scale).dp)
+                )
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        // 4. Volume Control Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = if (reserveResizeCornerSpace) 30.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((6f * scale).dp)
+        ) {
+            val volBtnSize = (38f * scale).dp
+            val volIconSize = (20f * scale).dp
+
+            IconButton(
+                onClick = onToggleMute,
+                modifier = Modifier
+                    .size(volBtnSize)
+                    .testTag("player_mute_button")
+            ) {
+                Icon(
+                    imageVector = if (audio.isMuted) {
+                        Icons.AutoMirrored.Rounded.VolumeOff
+                    } else {
+                        Icons.AutoMirrored.Rounded.VolumeUp
+                    },
+                    contentDescription = stringResource(R.string.car_mute_cd),
+                    tint = if (audio.isMuted) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(volIconSize)
+                )
+            }
+
+            IconButton(
+                onClick = onVolumeDown,
+                modifier = Modifier
+                    .size(volBtnSize)
+                    .testTag("player_vol_down_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
+                    contentDescription = stringResource(R.string.car_vol_down_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(volIconSize)
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = {
+                    if (audio.isMuted) 0f
+                    else (audio.volumePercent / 100f).coerceIn(0f, 1f)
+                },
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .weight(1f)
+                    .height((5.5f * scale).dp)
+            )
+
+            IconButton(
+                onClick = onVolumeUp,
+                modifier = Modifier
+                    .size(volBtnSize)
+                    .testTag("player_vol_up_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = stringResource(R.string.car_vol_up_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(volIconSize)
+                )
+            }
+
+            Text(
+                text = if (audio.isMuted) "0%" else "${audio.volumePercent}%",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = (12.5f * scale).sp,
+                    lineHeight = (16f * scale).sp
+                ),
+                color = if (audio.isMuted) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.width((38f * scale).dp)
+            )
+        }
+    }
+}

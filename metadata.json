@@ -1,0 +1,6 @@
+{
+  "name": "Velo",
+  "description": "Launcher minimalista para Android de bajo consumo, rápido, ligero y con inicio al arranque.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
