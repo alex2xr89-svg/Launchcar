@@ -1,5 +1,7 @@
 package com.example.launcher
 
+import android.content.ComponentCallbacks2
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -36,11 +38,24 @@ data class MapSearchResult(
 
 class MapTileRepository {
 
-    private val tileCache = object : LruCache<String, ImageBitmap>(110) {}
+    // Bounded to 24 tiles in RGB_565 (~128 KB each => ~3 MB max vs ~110 MB previously)
+    private val tileCache = object : LruCache<String, ImageBitmap>(24) {}
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     fun getCachedTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? {
         return tileCache.get(cacheKey(style, zoom, x, y))
+    }
+
+    fun trimMemory(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                tileCache.evictAll()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                tileCache.trimToSize(6)
+            }
+        }
     }
 
     suspend fun loadTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? {
@@ -61,8 +76,12 @@ class MapTileRepository {
                         setRequestProperty("Accept", "image/png,image/jpeg,*/*")
                     }
                     if (connection.responseCode in 200..299) {
+                        val decodeOpts = BitmapFactory.Options().apply {
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                            inMutable = false
+                        }
                         connection.inputStream.use { stream ->
-                            val bitmap = BitmapFactory.decodeStream(stream)
+                            val bitmap = BitmapFactory.decodeStream(stream, null, decodeOpts)
                             if (bitmap != null) {
                                 val imageBitmap = bitmap.asImageBitmap()
                                 tileCache.put(key, imageBitmap)
@@ -102,7 +121,7 @@ class MapTileRepository {
                     setRequestProperty("Accept", "application/json")
                 }
                 if (connection.responseCode in 200..299) {
-                    val body = BufferedReader(InputStreamReader(connection.inputStream, StandardCharsets.UTF_8)).use {
+                    val body = BufferedReader(InputStreamReader(connection.inputStream, StandardCharsets.UTF_8), 4096).use {
                         it.readText()
                     }
                     parseNominatimFirstResult(body)
@@ -128,9 +147,9 @@ class MapTileRepository {
             val sub = arrayOf("a", "b", "c", "d")[((x + y) and 3)]
             return when (style) {
                 MapTileStyle.STREET_DARK ->
-                    "https://$sub.basemaps.cartocdn.com/dark_all/$zoom/$x/$y@2x.png"
+                    "https://$sub.basemaps.cartocdn.com/dark_all/$zoom/$x/$y.png"
                 MapTileStyle.STREET_LIGHT ->
-                    "https://$sub.basemaps.cartocdn.com/rastertiles/voyager/$zoom/$x/$y@2x.png"
+                    "https://$sub.basemaps.cartocdn.com/rastertiles/voyager/$zoom/$x/$y.png"
                 MapTileStyle.SATELLITE ->
                     "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$y/$x"
             }

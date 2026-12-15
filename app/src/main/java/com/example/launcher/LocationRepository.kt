@@ -19,10 +19,19 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlin.math.roundToInt
 
+enum class GpsActiveSource {
+    NONE,
+    CAR_LOCAL,
+    PHONE_BLUETOOTH,
+    PHONE_WIFI,
+    PHONE_BT_WIFI
+}
+
 data class CarMapsUiState(
     val hasLocationPermission: Boolean = false,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val gpsSource: GpsActiveSource = GpsActiveSource.NONE,
     val searchQuery: String = "",
     val destinationLabel: String? = null,
     val destinationLat: Double? = null,
@@ -54,6 +63,7 @@ enum class OdometerDisplayMode(val storageKey: String) {
 data class OdometerUiState(
     val hasLocationPermission: Boolean = false,
     val hasGpsFix: Boolean = false,
+    val gpsSource: GpsActiveSource = GpsActiveSource.NONE,
     val speedKmh: Float = 0f,
     val maxSpeedKmh: Float = 0f,
     val tripDistanceKm: Double = 0.0,

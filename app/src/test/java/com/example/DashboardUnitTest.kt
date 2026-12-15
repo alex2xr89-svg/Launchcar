@@ -1,18 +1,25 @@
 package com.example
 
+import com.example.launcher.CarChatNotification
 import com.example.launcher.CarEqualizerRepository
+import com.example.launcher.CarMediaRepository
+import com.example.launcher.ChatAppType
+import com.example.launcher.CompanionDeviceRole
 import com.example.launcher.EqualizerPreset
+import com.example.launcher.GpsSourceMode
 import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LocationRepository
-import com.example.launcher.MapTileRepository
 import com.example.launcher.OdometerDisplayMode
+import com.example.launcher.VeloLinkPacket
+import com.example.launcher.VeloLinkProtocol
+import com.example.launcher.VeloNotificationBridge
 import com.example.launcher.WeatherRepository
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
-import com.example.ui.NormalizedCardLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -108,5 +115,111 @@ class DashboardUnitTest {
         assertEquals(5, bassBands.size)
         assertEquals(OdometerDisplayMode.DIGITAL, OdometerDisplayMode.fromKey("digital"))
         assertEquals(36f, LocationRepository.metersPerSecondToKmh(10f), 0.01f)
+    }
+
+    @Test
+    fun `velo link protocol encodes and decodes media gps chat and command packets`() {
+        val media = VeloLinkPacket.MediaUpdate(
+            title = "Música \"En Vivo\" \\ Acústica",
+            artist = "Banda Demo",
+            album = "Gira\n2026",
+            positionMs = 45_000L,
+            durationMs = 210_000L,
+            isPlaying = true,
+            playbackSpeed = 1.0f,
+            sourceApp = "Bluetooth Audio",
+            artBase64 = "AQID"
+        )
+        val decodedMedia = VeloLinkProtocol.decode(VeloLinkProtocol.encode(media)) as? VeloLinkPacket.MediaUpdate
+        assertNotNull(decodedMedia)
+        assertEquals(media.title, decodedMedia!!.title)
+        assertEquals(media.artist, decodedMedia.artist)
+        assertEquals(media.album, decodedMedia.album)
+        assertEquals(45_000L, decodedMedia.positionMs)
+        assertEquals(210_000L, decodedMedia.durationMs)
+        assertTrue(decodedMedia.isPlaying)
+        assertEquals("AQID", decodedMedia.artBase64)
+
+        val gps = VeloLinkPacket.GpsUpdate(
+            latitude = 19.432608,
+            longitude = -99.133209,
+            speedKmh = 72.5f,
+            accuracyMeters = 6,
+            timestampMs = 1_700_000_000_000L
+        )
+        val decodedGps = VeloLinkProtocol.decode(VeloLinkProtocol.encode(gps)) as? VeloLinkPacket.GpsUpdate
+        assertNotNull(decodedGps)
+        assertEquals(19.432608, decodedGps!!.latitude, 0.00001)
+        assertEquals(-99.133209, decodedGps.longitude, 0.00001)
+        assertEquals(72.5f, decodedGps.speedKmh, 0.1f)
+        assertEquals(6, decodedGps.accuracyMeters)
+
+        val chat = VeloLinkPacket.ChatNotification(
+            id = "wa-1",
+            app = ChatAppType.MESSENGER,
+            sender = "Ana López",
+            message = "¿Ya vas llegando?",
+            timestampMs = 123456L
+        )
+        val decodedChat = VeloLinkProtocol.decode(VeloLinkProtocol.encode(chat)) as? VeloLinkPacket.ChatNotification
+        assertNotNull(decodedChat)
+        assertEquals(ChatAppType.MESSENGER, decodedChat!!.app)
+        assertEquals("Ana López", decodedChat.sender)
+        assertEquals("¿Ya vas llegando?", decodedChat.message)
+
+        val cmd = VeloLinkPacket.RemoteCommand(action = VeloLinkProtocol.ACTION_SEEK, valueMs = 95_000L)
+        val decodedCmd = VeloLinkProtocol.decode(VeloLinkProtocol.encode(cmd)) as? VeloLinkPacket.RemoteCommand
+        assertNotNull(decodedCmd)
+        assertEquals(VeloLinkProtocol.ACTION_SEEK, decodedCmd!!.action)
+        assertEquals(95_000L, decodedCmd.valueMs)
+
+        assertNull(VeloLinkProtocol.decode("not json"))
+        assertNull(VeloLinkProtocol.decode("{\"t\":\"gps\",\"lat\":199.0,\"lon\":0.0}"))
+    }
+
+    @Test
+    fun `notification bridge filters noise deduplicates and enforces 12 item ram cap`() {
+        VeloNotificationBridge.clearAll()
+        assertEquals(ChatAppType.WHATSAPP, ChatAppType.fromPackage("com.whatsapp"))
+        assertEquals(ChatAppType.WHATSAPP, ChatAppType.fromPackage("com.whatsapp.w4b"))
+        assertEquals(ChatAppType.MESSENGER, ChatAppType.fromPackage("com.facebook.orca"))
+        assertNull(ChatAppType.fromPackage("com.android.systemui"))
+
+        assertFalse(VeloNotificationBridge.shouldAcceptMessage("WhatsApp", "Buscando mensajes...", false))
+        assertFalse(VeloNotificationBridge.shouldAcceptMessage("Ana", "Hola", true))
+        assertTrue(VeloNotificationBridge.shouldAcceptMessage("Ana", "Nos vemos a las 8", false))
+
+        // Duplicate within 3s should be suppressed
+        VeloNotificationBridge.pushFromPhoneBridge(
+            CarChatNotification("n1", ChatAppType.WHATSAPP, "Carlos", "En camino", 10_000L)
+        )
+        VeloNotificationBridge.pushFromPhoneBridge(
+            CarChatNotification("n2", ChatAppType.WHATSAPP, "Carlos", "En camino", 11_000L)
+        )
+        assertEquals(1, VeloNotificationBridge.notifications.value.size)
+
+        // Bounded RAM cap of 12 notifications
+        for (idx in 1..15) {
+            VeloNotificationBridge.pushFromPhoneBridge(
+                CarChatNotification("msg_$idx", ChatAppType.MESSENGER, "Contacto $idx", "Mensaje $idx", 20_000L + idx * 4_000L)
+            )
+        }
+        assertEquals(12, VeloNotificationBridge.notifications.value.size)
+        assertEquals("msg_15", VeloNotificationBridge.notifications.value.first().id)
+        VeloNotificationBridge.clearAll()
+    }
+
+    @Test
+    fun `bluetooth media helpers and companion modes resolve cleanly`() {
+        assertEquals("03:45", CarMediaRepository.formatDurationMs(225_000L))
+        assertEquals("1:02:05", CarMediaRepository.formatDurationMs(3_725_000L))
+        assertTrue(CarMediaRepository.isBluetoothAvrcpPackage("com.android.bluetooth"))
+        assertTrue(CarMediaRepository.isBluetoothAvrcpPackage("com.google.android.bluetooth"))
+        assertFalse(CarMediaRepository.isBluetoothAvrcpPackage("com.spotify.music"))
+
+        assertEquals(CompanionDeviceRole.PHONE_TRANSMITTER, CompanionDeviceRole.fromKey("phone_transmitter"))
+        assertEquals(CompanionDeviceRole.CAR_RECEIVER, CompanionDeviceRole.fromKey("unknown"))
+        assertEquals(GpsSourceMode.PHONE_ONLY, GpsSourceMode.fromKey("phone_only"))
+        assertEquals(GpsSourceMode.PHONE_PRIORITY, GpsSourceMode.fromKey(null))
     }
 }

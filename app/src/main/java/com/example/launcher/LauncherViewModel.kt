@@ -2,13 +2,16 @@ package com.example.launcher
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.Location
 import android.media.AudioManager
 import android.os.BatteryManager
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
@@ -17,11 +20,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherThemeMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,6 +57,9 @@ data class LauncherUiState(
     val odometer: OdometerUiState = OdometerUiState(),
     val equalizer: CarEqualizerUiState = CarEqualizerUiState(),
     val weather: WeatherData = WeatherData(),
+    val chatNotifications: List<CarChatNotification> = emptyList(),
+    val activeChatBanner: CarChatNotification? = null,
+    val companionBridge: CompanionBridgeUiState = CompanionBridgeUiState(),
     val statusMessage: String? = null
 )
 
@@ -64,6 +72,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val locationRepository = LocationRepository(appContext)
     private val mapTileRepository = MapTileRepository()
     private val equalizerRepository = CarEqualizerRepository()
+    private val companionBridgeRepository = CompanionBridgeRepository(appContext)
     private val preferences = LauncherPreferences(appContext)
 
     private val installedAppsFlow = MutableStateFlow<List<AppEntry>>(emptyList())
@@ -81,6 +90,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var pendingOdometerMeters = 0.0
     private var lyricsFetchJob: Job? = null
     private var mapSearchJob: Job? = null
+    private var lastRemoteGpsLat: Double? = null
+    private var lastRemoteGpsLon: Double? = null
+    private var lastRemoteGpsElapsedMs: Long = 0L
 
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
@@ -140,6 +152,127 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
+        // Configure & react to companion bridge settings (Car Receiver vs Phone Transmitter)
+        viewModelScope.launch {
+            preferences.settingsFlow.collect { settings ->
+                companionBridgeRepository.configure(
+                    role = settings.companionRole,
+                    wifiHost = settings.companionWifiHost,
+                    bluetoothAddress = settings.companionBtAddress
+                )
+            }
+        }
+
+        // Stream media metadata/time/art from Phone -> Car when in Phone Transmitter mode
+        viewModelScope.launch {
+            mediaRepository.mediaState.collect { localMedia ->
+                companionBridgeRepository.sendMediaSnapshot(localMedia) {
+                    mediaRepository.extractCompactArtJpegBytes()
+                }
+            }
+        }
+
+        // Periodic lightweight track position sync while Phone Transmitter is actively playing
+        viewModelScope.launch {
+            while (isActive) {
+                delay(3000L)
+                val settings = _uiState.value.settings
+                val media = mediaRepository.mediaState.value
+                if (settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER &&
+                    companionBridgeRepository.bridgeState.value.isAnyLinkConnected &&
+                    media.isPlaying
+                ) {
+                    companionBridgeRepository.sendMediaSnapshot(media) { null }
+                }
+            }
+        }
+
+        // Stream captured WhatsApp/Messenger notifications from Phone -> Car
+        viewModelScope.launch {
+            VeloNotificationBridge.localCapturedEvents.collect { chatEvent ->
+                companionBridgeRepository.sendChatNotification(chatEvent)
+            }
+        }
+
+        // Execute remote playback commands received by Phone from Car Stereo
+        viewModelScope.launch {
+            companionBridgeRepository.incomingCommands.collect { cmd ->
+                when (cmd.action) {
+                    VeloLinkProtocol.ACTION_PLAY_PAUSE -> mediaRepository.playPause()
+                    VeloLinkProtocol.ACTION_NEXT -> mediaRepository.skipNext()
+                    VeloLinkProtocol.ACTION_PREV -> mediaRepository.skipPrevious()
+                    VeloLinkProtocol.ACTION_REWIND_10 -> mediaRepository.seekRelative(-10_000L)
+                    VeloLinkProtocol.ACTION_FORWARD_10 -> mediaRepository.seekRelative(10_000L)
+                    VeloLinkProtocol.ACTION_SEEK -> mediaRepository.seekTo(cmd.valueMs)
+                }
+            }
+        }
+
+        // Apply remote Phone GPS onto Maps & Odometer when in Car Receiver mode
+        viewModelScope.launch {
+            companionBridgeRepository.remoteGps.collect { remote ->
+                if (remote == null) return@collect
+                val gpsMode = _uiState.value.settings.gpsSourceMode
+                if (gpsMode == GpsSourceMode.CAR_LOCAL) return@collect
+
+                val sourceTag = when {
+                    remote.viaBluetooth && remote.viaWifi -> GpsActiveSource.PHONE_BT_WIFI
+                    remote.viaWifi -> GpsActiveSource.PHONE_WIFI
+                    else -> GpsActiveSource.PHONE_BLUETOOTH
+                }
+
+                val prevLat = lastRemoteGpsLat
+                val prevLon = lastRemoteGpsLon
+                val prevElapsed = lastRemoteGpsElapsedMs
+                val rawDistance = if (prevLat != null && prevLon != null) {
+                    val out = FloatArray(1)
+                    Location.distanceBetween(prevLat, prevLon, remote.latitude, remote.longitude, out)
+                    out[0]
+                } else {
+                    0f
+                }
+                val elapsedDelta = if (prevElapsed > 0L) (remote.receivedElapsedMs - prevElapsed).coerceAtLeast(0L) else 0L
+                val deltaMeters = LocationRepository.filterOdometerDeltaMeters(
+                    rawDistanceMeters = rawDistance,
+                    accuracyMeters = remote.accuracyMeters.toFloat(),
+                    elapsedMs = elapsedDelta
+                )
+                lastRemoteGpsLat = remote.latitude
+                lastRemoteGpsLon = remote.longitude
+                lastRemoteGpsElapsedMs = remote.receivedElapsedMs
+
+                if (deltaMeters > 0f) {
+                    pendingOdometerMeters += deltaMeters
+                    if (pendingOdometerMeters >= 25.0) {
+                        val wholeMeters = pendingOdometerMeters.toLong()
+                        pendingOdometerMeters -= wholeMeters
+                        preferences.addOdometerMeters(wholeMeters)
+                    }
+                }
+
+                odometerStateFlow.update { current ->
+                    current.copy(
+                        hasLocationPermission = true,
+                        hasGpsFix = true,
+                        gpsSource = sourceTag,
+                        speedKmh = remote.speedKmh,
+                        maxSpeedKmh = maxOf(current.maxSpeedKmh, remote.speedKmh),
+                        tripDistanceKm = current.tripDistanceKm + (deltaMeters / 1000.0),
+                        accuracyMeters = remote.accuracyMeters
+                    )
+                }
+
+                mapsStateFlow.update { current ->
+                    current.copy(
+                        hasLocationPermission = true,
+                        latitude = remote.latitude,
+                        longitude = remote.longitude,
+                        gpsSource = sourceTag
+                    )
+                }
+            }
+        }
+
         viewModelScope.launch {
             combine(
                 combine(
@@ -152,7 +285,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     CoreCombineState(installed, settings, query, loading, telemetry)
                 },
                 recentPackagesFlow,
-                mediaRepository.mediaState,
+                combine(
+                    mediaRepository.mediaState,
+                    companionBridgeRepository.remoteMedia,
+                    companionBridgeRepository.bridgeState
+                ) { localMedia, remoteMedia, bridge ->
+                    mergeMediaStates(localMedia, remoteMedia, bridge)
+                },
                 combine(
                     lyricsStateFlow,
                     mapsStateFlow,
@@ -161,8 +300,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     weatherStateFlow
                 ) { lyrics, maps, odo, eq, weather ->
                     SecondaryCombineState(lyrics, maps, odo, eq, weather)
+                },
+                combine(
+                    VeloNotificationBridge.notifications,
+                    VeloNotificationBridge.activeBanner,
+                    companionBridgeRepository.bridgeState
+                ) { chats, banner, bridge ->
+                    TertiaryCombineState(chats, banner, bridge)
                 }
-            ) { core, recentPkgs, mediaState, secondary ->
+            ) { core, recentPkgs, mergedMedia, secondary, tertiary ->
                 val installed = core.installed
                 val settings = core.settings
                 val query = core.query
@@ -212,7 +358,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     memoryUsageMb = telemetry.memoryUsageMb,
                     cachedIconCount = repository.getCachedIconCount(),
                     audio = telemetry.audio,
-                    media = mediaState,
+                    media = mergedMedia,
                     lyrics = secondary.lyrics,
                     maps = secondary.maps,
                     odometer = secondary.odometer.copy(
@@ -220,6 +366,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     ),
                     equalizer = secondary.equalizer,
                     weather = secondary.weather,
+                    chatNotifications = tertiary.chats,
+                    activeChatBanner = tertiary.banner,
+                    companionBridge = tertiary.bridge,
                     statusMessage = statusMessageFlow.value
                 )
             }.collect { state ->
@@ -247,6 +396,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val memMb = computeUsedMemoryMb()
         val audio = repository.getAudioSnapshot()
         mediaRepository.refreshAll()
+        companionBridgeRepository.refreshAdapterAndDevices()
         systemTelemetryFlow.update {
             it.copy(
                 isDefaultHome = isDefault,
@@ -333,9 +483,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openBluetoothSettings() = repository.openBluetoothSettings()
 
-    fun openYouTubeMusic() {
-        if (!mediaRepository.openYouTubeMusic()) {
-            statusMessageFlow.value = "YouTube Music"
+    fun openBluetoothMusicApp() {
+        if (!mediaRepository.openBluetoothMusicApp()) {
+            statusMessageFlow.value = "Música Bluetooth"
         }
     }
 
@@ -344,7 +494,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
-        val media = mediaRepository.mediaState.value
+        val media = _uiState.value.media
         val trackKey = LyricsRepository.buildTrackKey(media.trackTitle, media.trackArtist)
         if (trackKey.isEmpty()) {
             lyricsFetchJob?.cancel()
@@ -380,28 +530,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dispatchMediaPrevious() {
-        mediaRepository.skipPrevious()
+        if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_PREV)) {
+            mediaRepository.skipPrevious()
+        }
         refreshSystemTelemetry()
     }
 
     fun dispatchMediaPlayPause() {
-        mediaRepository.playPause()
+        if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_PLAY_PAUSE)) {
+            mediaRepository.playPause()
+        }
         systemTelemetryFlow.update {
             it.copy(audio = it.audio.copy(isMusicActive = !it.audio.isMusicActive))
         }
     }
 
     fun dispatchMediaNext() {
-        mediaRepository.skipNext()
+        if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_NEXT)) {
+            mediaRepository.skipNext()
+        }
         refreshSystemTelemetry()
     }
 
     fun mediaRewind10() {
-        mediaRepository.seekRelative(-10_000L)
+        if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_REWIND_10)) {
+            mediaRepository.seekRelative(-10_000L)
+        }
     }
 
     fun mediaForward10() {
-        mediaRepository.seekRelative(10_000L)
+        if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_FORWARD_10)) {
+            mediaRepository.seekRelative(10_000L)
+        }
+    }
+
+    private fun sendRemoteControlIfActive(action: String): Boolean {
+        val settings = _uiState.value.settings
+        val bridge = companionBridgeRepository.bridgeState.value
+        if (settings.companionRole == CompanionDeviceRole.CAR_RECEIVER && bridge.isAnyLinkConnected) {
+            return companionBridgeRepository.sendRemoteCommand(action)
+        }
+        return false
     }
 
     fun volumeUp() {
@@ -573,11 +742,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshMapsLocation() {
+        val gpsMode = _uiState.value.settings.gpsSourceMode
+        val remoteGps = companionBridgeRepository.remoteGps.value
+        if (gpsMode != GpsSourceMode.CAR_LOCAL && remoteGps != null) {
+            val src = when {
+                remoteGps.viaBluetooth && remoteGps.viaWifi -> GpsActiveSource.PHONE_BT_WIFI
+                remoteGps.viaWifi -> GpsActiveSource.PHONE_WIFI
+                else -> GpsActiveSource.PHONE_BLUETOOTH
+            }
+            mapsStateFlow.update {
+                it.copy(
+                    hasLocationPermission = true,
+                    searchQuery = "",
+                    destinationLabel = null,
+                    destinationLat = null,
+                    destinationLng = null,
+                    searchNotFound = false,
+                    latitude = remoteGps.latitude,
+                    longitude = remoteGps.longitude,
+                    gpsSource = src,
+                    refreshNonce = it.refreshNonce + 1
+                )
+            }
+            if (gpsMode == GpsSourceMode.PHONE_ONLY) return
+        }
+
         val permitted = locationRepository.hasLocationPermission()
         val lastKnown = if (permitted) locationRepository.readBestLastKnownLocation() else null
         mapsStateFlow.update {
             it.copy(
-                hasLocationPermission = permitted,
+                hasLocationPermission = permitted || remoteGps != null,
                 searchQuery = "",
                 destinationLabel = null,
                 destinationLat = null,
@@ -585,17 +779,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 searchNotFound = false,
                 latitude = lastKnown?.first ?: it.latitude,
                 longitude = lastKnown?.second ?: it.longitude,
+                gpsSource = if (lastKnown != null && it.gpsSource == GpsActiveSource.NONE) GpsActiveSource.CAR_LOCAL else it.gpsSource,
                 refreshNonce = it.refreshNonce + 1
             )
         }
-        if (permitted) {
+        if (permitted && gpsMode != GpsSourceMode.PHONE_ONLY) {
             locationRepository.requestSingleLocationUpdate { lat, lng ->
-                mapsStateFlow.update {
-                    it.copy(
-                        hasLocationPermission = true,
-                        latitude = lat,
-                        longitude = lng
-                    )
+                if (!shouldIgnoreLocalCarGps()) {
+                    mapsStateFlow.update {
+                        it.copy(
+                            hasLocationPermission = true,
+                            latitude = lat,
+                            longitude = lng,
+                            gpsSource = GpsActiveSource.CAR_LOCAL
+                        )
+                    }
                 }
             }
         }
@@ -610,12 +808,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun shouldIgnoreLocalCarGps(): Boolean {
+        val settings = _uiState.value.settings
+        if (settings.companionRole == CompanionDeviceRole.CAR_RECEIVER) {
+            if (settings.gpsSourceMode == GpsSourceMode.PHONE_ONLY) return true
+            if (settings.gpsSourceMode == GpsSourceMode.PHONE_PRIORITY &&
+                lastRemoteGpsElapsedMs > 0L &&
+                (SystemClock.elapsedRealtime() - lastRemoteGpsElapsedMs) < 15_000L
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun startGpsSpeedTracking() {
         val permitted = locationRepository.hasLocationPermission()
-        odometerStateFlow.update { it.copy(hasLocationPermission = permitted) }
+        odometerStateFlow.update { it.copy(hasLocationPermission = permitted || lastRemoteGpsElapsedMs > 0L) }
         if (!permitted) return
 
         locationRepository.startSpeedTracking { sample ->
+            if (_uiState.value.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                companionBridgeRepository.sendGpsSample(sample)
+            }
+
+            if (shouldIgnoreLocalCarGps()) {
+                return@startSpeedTracking
+            }
+
             pendingOdometerMeters += sample.deltaDistanceMeters
             if (pendingOdometerMeters >= 25.0) {
                 val wholeMeters = pendingOdometerMeters.toLong()
@@ -629,6 +849,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 current.copy(
                     hasLocationPermission = true,
                     hasGpsFix = true,
+                    gpsSource = GpsActiveSource.CAR_LOCAL,
                     speedKmh = sample.speedKmh,
                     maxSpeedKmh = maxOf(current.maxSpeedKmh, sample.speedKmh),
                     tripDistanceKm = current.tripDistanceKm + (sample.deltaDistanceMeters / 1000.0),
@@ -640,7 +861,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 current.copy(
                     hasLocationPermission = true,
                     latitude = sample.latitude,
-                    longitude = sample.longitude
+                    longitude = sample.longitude,
+                    gpsSource = GpsActiveSource.CAR_LOCAL
                 )
             }
         }
@@ -810,13 +1032,99 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setCompanionRole(role: CompanionDeviceRole) {
+        viewModelScope.launch {
+            preferences.setCompanionRole(role)
+        }
+    }
+
+    fun setCompanionWifiHost(host: String) {
+        viewModelScope.launch {
+            preferences.setCompanionWifiHost(host)
+        }
+    }
+
+    fun setCompanionBtAddress(address: String) {
+        viewModelScope.launch {
+            preferences.setCompanionBtAddress(address)
+        }
+    }
+
+    fun setGpsSourceMode(mode: GpsSourceMode) {
+        viewModelScope.launch {
+            preferences.setGpsSourceMode(mode)
+        }
+    }
+
+    fun refreshCompanionBridge() {
+        companionBridgeRepository.refreshAdapterAndDevices()
+    }
+
+    fun dismissChatBanner() {
+        VeloNotificationBridge.dismissBanner()
+    }
+
+    fun clearChatNotifications() {
+        VeloNotificationBridge.clearAll()
+    }
+
+    fun onTrimMemory(level: Int) {
+        repository.trimMemory(level)
+        mapTileRepository.trimMemory(level)
+        lyricsRepository.trimMemory(level)
+        mediaRepository.trimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            companionBridgeRepository.clearRemoteMediaArtCache()
+        }
+        refreshSystemTelemetry()
+    }
+
+    private fun mergeMediaStates(
+        local: MediaPlayerUiState,
+        remote: RemoteMediaSnapshot?,
+        bridge: CompanionBridgeUiState
+    ): MediaPlayerUiState {
+        if (remote != null && (!remote.title.isNullOrBlank() || (bridge.isAnyLinkConnected && local.trackTitle.isNullOrBlank()))) {
+            val src = when {
+                remote.viaBluetooth && remote.viaWifi -> MediaTransportSource.BT_AND_WIFI
+                remote.viaWifi -> MediaTransportSource.WIFI_LINK
+                remote.viaBluetooth -> MediaTransportSource.BLUETOOTH_LINK
+                else -> local.transportSource
+            }
+            return MediaPlayerUiState(
+                hasNotificationAccess = true,
+                bluetoothDeviceName = bridge.connectedPeerName ?: local.bluetoothDeviceName,
+                isBluetoothConnected = local.isBluetoothConnected || bridge.isBluetoothConnected,
+                isWifiBridgeConnected = bridge.isWifiConnected,
+                transportSource = src,
+                sourcePackage = "velo.companion",
+                sourceAppLabel = remote.sourceApp ?: bridge.connectedPeerName ?: "Teléfono",
+                trackTitle = remote.title ?: local.trackTitle,
+                trackArtist = remote.artist ?: local.trackArtist,
+                trackAlbum = remote.album ?: local.trackAlbum,
+                albumArt = remote.albumArt ?: local.albumArt,
+                isPlaying = remote.isPlaying,
+                positionMs = remote.positionMs,
+                lastPositionUpdateTimeMs = remote.lastUpdatedElapsedMs,
+                playbackSpeed = remote.playbackSpeed,
+                durationMs = remote.durationMs
+            )
+        }
+        return local.copy(
+            isBluetoothConnected = local.isBluetoothConnected || bridge.isBluetoothConnected,
+            isWifiBridgeConnected = bridge.isWifiConnected,
+            bluetoothDeviceName = local.bluetoothDeviceName ?: bridge.connectedPeerName
+        )
+    }
+
     private fun readInitialMapsState(): CarMapsUiState {
         val permitted = locationRepository.hasLocationPermission()
         val lastKnown = if (permitted) locationRepository.readBestLastKnownLocation() else null
         return CarMapsUiState(
             hasLocationPermission = permitted,
             latitude = lastKnown?.first,
-            longitude = lastKnown?.second
+            longitude = lastKnown?.second,
+            gpsSource = if (lastKnown != null) GpsActiveSource.CAR_LOCAL else GpsActiveSource.NONE
         )
     }
 
@@ -933,6 +1241,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         mediaRepository.release()
         locationRepository.release()
         equalizerRepository.release()
+        companionBridgeRepository.release()
         runCatching { appContext.unregisterReceiver(systemEventReceiver) }
         runCatching { appContext.unregisterReceiver(packageChangeReceiver) }
     }
@@ -951,6 +1260,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val odometer: OdometerUiState,
         val equalizer: CarEqualizerUiState,
         val weather: WeatherData
+    )
+
+    private data class TertiaryCombineState(
+        val chats: List<CarChatNotification>,
+        val banner: CarChatNotification?,
+        val bridge: CompanionBridgeUiState
     )
 
     private data class TelemetrySnapshot(

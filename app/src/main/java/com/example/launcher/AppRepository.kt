@@ -1,6 +1,7 @@
 package com.example.launcher
 
 import android.app.role.RoleManager
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -27,8 +28,8 @@ class AppRepository(private val context: Context) {
 
     private val packageManager: PackageManager = context.packageManager
 
-    // Bounded in-memory icon cache to keep RAM footprint tiny
-    private val iconCache = object : LruCache<String, ImageBitmap>(120) {}
+    // Ultra-compact in-memory icon cache (40 icons @ 64px ≈ 640 KB total)
+    private val iconCache = object : LruCache<String, ImageBitmap>(40) {}
 
     suspend fun loadInstalledApps(): List<AppEntry> = withContext(Dispatchers.IO) {
         val intent = Intent(Intent.ACTION_MAIN).apply {
@@ -69,7 +70,7 @@ class AppRepository(private val context: Context) {
             .toList()
     }
 
-    suspend fun loadAppIcon(app: AppEntry, sizePx: Int = 96): ImageBitmap? {
+    suspend fun loadAppIcon(app: AppEntry, sizePx: Int = 64): ImageBitmap? {
         iconCache.get(app.uniqueKey)?.let { return it }
 
         return withContext(Dispatchers.IO) {
@@ -88,6 +89,18 @@ class AppRepository(private val context: Context) {
                 } catch (_: Exception) {
                     null
                 }
+            }
+        }
+    }
+
+    fun trimMemory(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                iconCache.evictAll()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                iconCache.trimToSize(12)
             }
         }
     }

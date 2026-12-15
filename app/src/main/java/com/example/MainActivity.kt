@@ -118,6 +118,11 @@ class MainActivity : ComponentActivity() {
         viewModel.stopGpsSpeedTracking()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        viewModel.onTrimMemory(level)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -138,6 +143,7 @@ private fun VeloLauncherRoot(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showSettings by remember { mutableStateOf(false) }
+    var showMessagesOverlay by remember { mutableStateOf(false) }
     var selectedAppForSheet by remember { mutableStateOf<AppEntry?>(null) }
     var focusSearchTrigger by remember { mutableIntStateOf(0) }
     var isCardGesturing by remember { mutableStateOf(false) }
@@ -211,7 +217,7 @@ private fun VeloLauncherRoot(
                             onVolumeUp = { viewModel.volumeUp() },
                             onToggleMute = { viewModel.toggleMute() },
                             onOpenBluetoothSettings = { viewModel.openBluetoothSettings() },
-                            onOpenYouTubeMusic = { viewModel.openYouTubeMusic() },
+                            onOpenBluetoothMusicApp = { viewModel.openBluetoothMusicApp() },
                             onGrantNotificationAccess = { viewModel.openNotificationAccessSettings() },
                             onLoadLyrics = { force -> viewModel.loadLyricsForCurrentTrack(force) },
                             onClearLyrics = { viewModel.clearLyrics() },
@@ -246,6 +252,10 @@ private fun VeloLauncherRoot(
                             onSaveEqualizerLayout = viewModel::saveEqualizerCardLayout,
                             onResetEqualizerLayout = viewModel::resetEqualizerCardLayout,
                             onRemoveCard = { card -> viewModel.setCardVisible(card, false) },
+                            showMessagesOverlay = showMessagesOverlay,
+                            onToggleMessagesOverlay = { showMessagesOverlay = it },
+                            onDismissChatBanner = viewModel::dismissChatBanner,
+                            onClearChatNotifications = viewModel::clearChatNotifications,
                             onOpenSettings = { showSettings = true },
                             onGestureLockChanged = { isCardGesturing = it }
                         )
@@ -278,6 +288,7 @@ private fun VeloLauncherRoot(
                     showIcons = uiState.settings.showIcons,
                     currentPage = pagerState.currentPage,
                     clockText = uiState.clockText,
+                    unreadMessageCount = uiState.chatNotifications.size,
                     loadIcon = viewModel::getAppIcon,
                     onSelectHome = {
                         viewModel.clearSearch()
@@ -290,6 +301,14 @@ private fun VeloLauncherRoot(
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(1)
                             focusSearchTrigger += 1
+                        }
+                    },
+                    onOpenMessages = {
+                        coroutineScope.launch {
+                            if (pagerState.currentPage != 0) {
+                                pagerState.animateScrollToPage(0)
+                            }
+                            showMessagesOverlay = !showMessagesOverlay
                         }
                     },
                     onOpenSettings = { showSettings = true },
@@ -321,6 +340,12 @@ private fun VeloLauncherRoot(
                     onSetCardVisible = viewModel::setCardVisible,
                     onSetOdometerDisplayMode = viewModel::setOdometerDisplayMode,
                     onResetAllCardsAndLayouts = viewModel::resetAllCardsAndLayouts,
+                    onSetCompanionRole = viewModel::setCompanionRole,
+                    onSetCompanionWifiHost = viewModel::setCompanionWifiHost,
+                    onSetCompanionBtAddress = viewModel::setCompanionBtAddress,
+                    onSetGpsSourceMode = viewModel::setGpsSourceMode,
+                    onRefreshCompanionBridge = viewModel::refreshCompanionBridge,
+                    onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
                     onUnhideApp = viewModel::unhideApp
                 )
             }

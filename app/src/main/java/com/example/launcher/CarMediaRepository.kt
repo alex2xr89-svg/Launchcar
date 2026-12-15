@@ -1,9 +1,11 @@
 package com.example.launcher
 
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -23,14 +25,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.ByteArrayOutputStream
+
+enum class MediaTransportSource {
+    NONE,
+    BLUETOOTH_AVRCP,
+    BLUETOOTH_LINK,
+    WIFI_LINK,
+    BT_AND_WIFI,
+    LOCAL_APP
+}
 
 data class MediaPlayerUiState(
     val hasNotificationAccess: Boolean = false,
     val bluetoothDeviceName: String? = null,
     val isBluetoothConnected: Boolean = false,
+    val isWifiBridgeConnected: Boolean = false,
+    val transportSource: MediaTransportSource = MediaTransportSource.NONE,
     val sourcePackage: String? = null,
     val sourceAppLabel: String? = null,
-    val isYouTubeMusic: Boolean = false,
     val trackTitle: String? = null,
     val trackArtist: String? = null,
     val trackAlbum: String? = null,
@@ -52,8 +65,41 @@ data class MediaPlayerUiState(
 class CarMediaRepository(private val context: Context) {
 
     companion object {
-        const val YOUTUBE_MUSIC_PACKAGE = "com.google.android.apps.youtube.music"
-        const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+        private val BLUETOOTH_AVRCP_PACKAGES = setOf(
+            "com.android.bluetooth",
+            "com.google.android.bluetooth",
+            "com.android.bluetoothmidiservice",
+            "com.qti.bluetooth",
+            "com.mediatek.bluetooth"
+        )
+
+        fun isBluetoothAvrcpPackage(pkg: String?): Boolean {
+            if (pkg.isNullOrBlank()) return false
+            return pkg in BLUETOOTH_AVRCP_PACKAGES || pkg.contains("bluetooth", ignoreCase = true)
+        }
+
+        fun formatDurationMs(ms: Long): String {
+            val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)
+            val hours = totalSeconds / 3600L
+            val minutes = (totalSeconds % 3600L) / 60L
+            val seconds = totalSeconds % 60L
+            return if (hours > 0L) {
+                String.format("%d:%02d:%02d", hours, minutes, seconds)
+            } else {
+                String.format("%02d:%02d", minutes, seconds)
+            }
+        }
+
+        fun decodeCompactArtBytes(bytes: ByteArray?): ImageBitmap? {
+            if (bytes == null || bytes.isEmpty()) return null
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.RGB_565
+                inMutable = false
+            }
+            return runCatching {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+            }.getOrNull()
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -67,6 +113,8 @@ class CarMediaRepository(private val context: Context) {
 
     private var activeController: MediaController? = null
     private var sessionsListenerRegistered = false
+    private var lastArtTrackKey: String = ""
+    private var cachedArt: ImageBitmap? = null
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -115,6 +163,14 @@ class CarMediaRepository(private val context: Context) {
         return enabled.contains(context.packageName)
     }
 
+    fun trimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && !_mediaState.value.isPlaying) {
+            cachedArt = null
+            lastArtTrackKey = ""
+            _mediaState.update { it.copy(albumArt = null) }
+        }
+    }
+
     private fun refreshBluetoothDeviceState() {
         val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
         val btDevice = devices.firstOrNull { device ->
@@ -125,10 +181,18 @@ class CarMediaRepository(private val context: Context) {
                     type == AudioDeviceInfo.TYPE_BLE_HEADSET)
         }
         val btName = btDevice?.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        _mediaState.update {
-            it.copy(
+        _mediaState.update { current ->
+            val nextTransport = if (current.trackTitle != null) {
+                current.transportSource
+            } else if (btDevice != null) {
+                MediaTransportSource.BLUETOOTH_AVRCP
+            } else {
+                MediaTransportSource.NONE
+            }
+            current.copy(
                 isBluetoothConnected = btDevice != null,
-                bluetoothDeviceName = btName
+                bluetoothDeviceName = btName ?: current.bluetoothDeviceName,
+                transportSource = nextTransport
             )
         }
     }
@@ -175,9 +239,12 @@ class CarMediaRepository(private val context: Context) {
     }
 
     private fun updateControllers(controllers: List<MediaController>) {
-        // Prioritize YouTube Music, then YouTube, then any currently playing session, then first active session
-        val picked = controllers.firstOrNull { it.packageName == YOUTUBE_MUSIC_PACKAGE }
-            ?: controllers.firstOrNull { it.packageName == YOUTUBE_PACKAGE }
+        // Prioritize Bluetooth AVRCP sessions first, then any actively playing session, then first active session
+        val picked = controllers.firstOrNull {
+            isBluetoothAvrcpPackage(it.packageName) &&
+                it.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
+            ?: controllers.firstOrNull { isBluetoothAvrcpPackage(it.packageName) }
             ?: controllers.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             }
@@ -195,11 +262,13 @@ class CarMediaRepository(private val context: Context) {
     private fun clearActiveController() {
         activeController?.unregisterCallback(controllerCallback)
         activeController = null
+        cachedArt = null
+        lastArtTrackKey = ""
         _mediaState.update {
             it.copy(
                 sourcePackage = null,
                 sourceAppLabel = null,
-                isYouTubeMusic = false,
+                transportSource = if (it.isBluetoothConnected) MediaTransportSource.BLUETOOTH_AVRCP else MediaTransportSource.NONE,
                 trackTitle = null,
                 trackArtist = null,
                 trackAlbum = null,
@@ -222,12 +291,12 @@ class CarMediaRepository(private val context: Context) {
         val metadata = controller.metadata
         val playback = controller.playbackState
         val pkg = controller.packageName
-        val isYtm = pkg == YOUTUBE_MUSIC_PACKAGE || pkg == YOUTUBE_PACKAGE
+        val isBtAvrcp = isBluetoothAvrcpPackage(pkg)
 
-        val appLabel = when (pkg) {
-            YOUTUBE_MUSIC_PACKAGE -> "YouTube Music"
-            YOUTUBE_PACKAGE -> "YouTube"
-            else -> runCatching {
+        val appLabel = if (isBtAvrcp) {
+            "Audio Bluetooth"
+        } else {
+            runCatching {
                 val appInfo = context.packageManager.getApplicationInfo(pkg, 0)
                 context.packageManager.getApplicationLabel(appInfo).toString()
             }.getOrNull()
@@ -241,13 +310,21 @@ class CarMediaRepository(private val context: Context) {
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM)
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         val position = playback?.position ?: 0L
-        val updateTime = playback?.lastPositionUpdateTime ?: 0L
+        val updateTime = playback?.lastPositionUpdateTime ?: SystemClock.elapsedRealtime()
         val speed = playback?.playbackSpeed ?: 1f
 
-        val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val scaledArt = rawArt?.let { scaleArtBitmap(it, 160) }
+        val trackKey = "${artist.orEmpty()}|${title.orEmpty()}|${album.orEmpty()}"
+        val artBitmap = if (trackKey == lastArtTrackKey && cachedArt != null) {
+            cachedArt
+        } else {
+            val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            val compact = rawArt?.let { scaleArtBitmapRgb565(it, 112) }
+            lastArtTrackKey = trackKey
+            cachedArt = compact
+            compact
+        }
 
         val playing = playback?.state == PlaybackState.STATE_PLAYING
 
@@ -255,11 +332,14 @@ class CarMediaRepository(private val context: Context) {
             it.copy(
                 sourcePackage = pkg,
                 sourceAppLabel = appLabel,
-                isYouTubeMusic = isYtm,
+                transportSource = when {
+                    isBtAvrcp || it.isBluetoothConnected -> MediaTransportSource.BLUETOOTH_AVRCP
+                    else -> MediaTransportSource.LOCAL_APP
+                },
                 trackTitle = title?.takeIf { s -> s.isNotBlank() },
                 trackArtist = artist?.takeIf { s -> s.isNotBlank() },
                 trackAlbum = album?.takeIf { s -> s.isNotBlank() },
-                albumArt = scaledArt,
+                albumArt = artBitmap,
                 isPlaying = playing,
                 positionMs = position.coerceAtLeast(0L),
                 lastPositionUpdateTimeMs = updateTime,
@@ -269,16 +349,66 @@ class CarMediaRepository(private val context: Context) {
         }
     }
 
-    private fun scaleArtBitmap(source: Bitmap, maxDim: Int): ImageBitmap {
-        val width = source.width
-        val height = source.height
-        if (width <= maxDim && height <= maxDim) {
-            return source.asImageBitmap()
-        }
-        val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
+    /**
+     * Scales album art down to maxDim (112px) in RGB_565 (2 bytes/px => ~25 KB max RAM).
+     */
+    private fun scaleArtBitmapRgb565(source: Bitmap, maxDim: Int): ImageBitmap {
+        val width = source.width.coerceAtLeast(1)
+        val height = source.height.coerceAtLeast(1)
+        val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height, 1f)
         val targetW = (width * ratio).toInt().coerceAtLeast(1)
         val targetH = (height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(source, targetW, targetH, true).asImageBitmap()
+
+        val scaled = if (targetW == width && targetH == height) {
+            source
+        } else {
+            Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        }
+
+        val finalBitmap = if (scaled.config != Bitmap.Config.RGB_565) {
+            val converted = scaled.copy(Bitmap.Config.RGB_565, false)
+            if (scaled !== source && !scaled.isRecycled) {
+                scaled.recycle()
+            }
+            converted ?: scaled
+        } else {
+            scaled
+        }
+        return finalBitmap.asImageBitmap()
+    }
+
+    /**
+     * Encodes the current active controller's album art into a lightweight JPEG (~3-6 KB)
+     * for Bluetooth/Wi-Fi transmission to the car stereo.
+     */
+    fun extractCompactArtJpegBytes(maxDim: Int = 96, quality: Int = 65): ByteArray? {
+        val metadata = activeController?.metadata ?: return null
+        val rawArt = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: return null
+
+        val width = rawArt.width.coerceAtLeast(1)
+        val height = rawArt.height.coerceAtLeast(1)
+        val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height, 1f)
+        val targetW = (width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (height * ratio).toInt().coerceAtLeast(1)
+        val scaled = if (targetW == width && targetH == height) {
+            rawArt
+        } else {
+            Bitmap.createScaledBitmap(rawArt, targetW, targetH, true)
+        }
+
+        return try {
+            ByteArrayOutputStream(4096).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 85), out)
+                out.toByteArray()
+            }
+        } finally {
+            if (scaled !== rawArt && !scaled.isRecycled) {
+                scaled.recycle()
+            }
+        }
     }
 
     fun playPause() {
@@ -329,18 +459,19 @@ class CarMediaRepository(private val context: Context) {
         }
     }
 
-    fun openYouTubeMusic(): Boolean {
-        val ytmIntent = context.packageManager.getLaunchIntentForPackage(YOUTUBE_MUSIC_PACKAGE)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (ytmIntent != null && runCatching { context.startActivity(ytmIntent) }.isSuccess) {
-            return true
-        }
-        val fallback = Intent(Intent.ACTION_MAIN).apply {
+    fun seekTo(targetMs: Long) {
+        val controller = activeController ?: return
+        val duration = _mediaState.value.durationMs
+        val clamped = if (duration > 0L) targetMs.coerceIn(0L, duration) else targetMs.coerceAtLeast(0L)
+        controller.transportControls.seekTo(clamped)
+    }
+
+    fun openBluetoothMusicApp(): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_APP_MUSIC)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return runCatching { context.startActivity(fallback) }.isSuccess
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
     fun openNotificationAccessSettings(): Boolean {
@@ -361,6 +492,7 @@ class CarMediaRepository(private val context: Context) {
         unregisterSessionListenerIfNeeded()
         activeController?.unregisterCallback(controllerCallback)
         activeController = null
+        cachedArt = null
         runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
     }
 }

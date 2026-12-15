@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.launcher.CarMapsUiState
+import com.example.launcher.GpsActiveSource
 import com.example.launcher.MapTileRepository
 import com.example.launcher.MapTileStyle
 import kotlinx.coroutines.async
@@ -283,6 +284,12 @@ fun GoogleMapsCard(
                                 text = when {
                                     mapsState.isSearching -> stringResource(R.string.maps_searching)
                                     mapsState.searchNotFound -> stringResource(R.string.maps_not_found)
+                                    mapsState.gpsSource == GpsActiveSource.PHONE_BT_WIFI ->
+                                        stringResource(R.string.maps_gps_phone_both)
+                                    mapsState.gpsSource == GpsActiveSource.PHONE_WIFI ->
+                                        stringResource(R.string.maps_gps_phone_wifi)
+                                    mapsState.gpsSource == GpsActiveSource.PHONE_BLUETOOTH ->
+                                        stringResource(R.string.maps_gps_phone_bt)
                                     mapsState.hasLocationPermission && mapsState.latitude != null ->
                                         stringResource(R.string.maps_gps_active)
                                     else -> stringResource(R.string.maps_gps_default)
@@ -292,6 +299,10 @@ fun GoogleMapsCard(
                                 ),
                                 color = when {
                                     mapsState.searchNotFound -> MaterialTheme.colorScheme.error
+                                    mapsState.gpsSource == GpsActiveSource.PHONE_BT_WIFI ||
+                                        mapsState.gpsSource == GpsActiveSource.PHONE_WIFI ||
+                                        mapsState.gpsSource == GpsActiveSource.PHONE_BLUETOOTH ->
+                                        MaterialTheme.colorScheme.secondary
                                     mapsState.hasLocationPermission && mapsState.latitude != null ->
                                         MaterialTheme.colorScheme.primary
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant

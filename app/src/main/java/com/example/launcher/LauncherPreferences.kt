@@ -65,7 +65,11 @@ data class LauncherSettingsState(
     val eqBandLevelsRaw: String = "",
     val eqBassBoostPercent: Int = 0,
     val odometerTotalKm: Double = 0.0,
-    val uiScale: Float = 1.0f
+    val uiScale: Float = 1.0f,
+    val companionRole: CompanionDeviceRole = CompanionDeviceRole.CAR_RECEIVER,
+    val companionWifiHost: String = "",
+    val companionBtAddress: String = "",
+    val gpsSourceMode: GpsSourceMode = GpsSourceMode.PHONE_PRIORITY
 ) {
     fun isCardVisible(card: DashboardCard): Boolean = when (card) {
         DashboardCard.PLAYER -> showPlayerCard
@@ -136,6 +140,10 @@ class LauncherPreferences(private val context: Context) {
         val ODOMETER_DISPLAY_MODE = stringPreferencesKey("odometer_display_mode")
         val ODOMETER_TOTAL_METERS = longPreferencesKey("odometer_total_meters")
         val UI_SCALE = floatPreferencesKey("ui_scale")
+        val COMPANION_ROLE = stringPreferencesKey("companion_role")
+        val COMPANION_WIFI_HOST = stringPreferencesKey("companion_wifi_host")
+        val COMPANION_BT_ADDRESS = stringPreferencesKey("companion_bt_address")
+        val GPS_SOURCE_MODE = stringPreferencesKey("gps_source_mode")
     }
 
     val settingsFlow: Flow<LauncherSettingsState> = context.veloDataStore.data.map { prefs ->
@@ -326,7 +334,11 @@ class LauncherPreferences(private val context: Context) {
             eqBandLevelsRaw = prefs[Keys.EQ_BAND_LEVELS_MB].orEmpty(),
             eqBassBoostPercent = (prefs[Keys.EQ_BASS_BOOST_PERCENT] ?: 0).coerceIn(0, 100),
             odometerTotalKm = totalMeters / 1000.0,
-            uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.55f, 1.25f)
+            uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.55f, 1.25f),
+            companionRole = CompanionDeviceRole.fromKey(prefs[Keys.COMPANION_ROLE]),
+            companionWifiHost = prefs[Keys.COMPANION_WIFI_HOST].orEmpty(),
+            companionBtAddress = prefs[Keys.COMPANION_BT_ADDRESS].orEmpty(),
+            gpsSourceMode = GpsSourceMode.fromKey(prefs[Keys.GPS_SOURCE_MODE])
         )
     }
 
@@ -622,5 +634,21 @@ class LauncherPreferences(private val context: Context) {
             val current = (prefs[Keys.ODOMETER_TOTAL_METERS] ?: 0L).coerceAtLeast(0L)
             prefs[Keys.ODOMETER_TOTAL_METERS] = current + deltaMeters
         }
+    }
+
+    suspend fun setCompanionRole(role: CompanionDeviceRole) {
+        context.veloDataStore.edit { it[Keys.COMPANION_ROLE] = role.key }
+    }
+
+    suspend fun setCompanionWifiHost(host: String) {
+        context.veloDataStore.edit { it[Keys.COMPANION_WIFI_HOST] = host.trim() }
+    }
+
+    suspend fun setCompanionBtAddress(address: String) {
+        context.veloDataStore.edit { it[Keys.COMPANION_BT_ADDRESS] = address.trim() }
+    }
+
+    suspend fun setGpsSourceMode(mode: GpsSourceMode) {
+        context.veloDataStore.edit { it[Keys.GPS_SOURCE_MODE] = mode.key }
     }
 }

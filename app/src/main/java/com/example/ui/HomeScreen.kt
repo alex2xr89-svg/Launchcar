@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -19,17 +21,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,12 +45,18 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BluetoothConnected
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -61,10 +74,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +88,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -91,12 +108,21 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.launcher.CarAudioSnapshot
+import com.example.launcher.CarChatNotification
+import com.example.launcher.CarMediaRepository
+import com.example.launcher.ChatAppType
 import com.example.launcher.EqualizerPreset
 import com.example.launcher.LauncherUiState
 import com.example.launcher.MapTileStyle
 import com.example.launcher.MediaPlayerUiState
+import com.example.launcher.MediaTransportSource
 import com.example.launcher.OdometerDisplayMode
 import com.example.ui.theme.LauncherThemeMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -111,7 +137,7 @@ fun HomeScreen(
     onVolumeUp: () -> Unit,
     onToggleMute: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
-    onOpenYouTubeMusic: () -> Unit,
+    onOpenBluetoothMusicApp: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onLoadLyrics: (Boolean) -> Unit,
     onClearLyrics: () -> Unit,
@@ -143,6 +169,10 @@ fun HomeScreen(
     onResetWeatherLayout: () -> Unit,
     onRefreshWeather: () -> Unit,
     onRemoveCard: (DashboardCard) -> Unit,
+    showMessagesOverlay: Boolean,
+    onToggleMessagesOverlay: (Boolean) -> Unit,
+    onDismissChatBanner: () -> Unit,
+    onClearChatNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -158,6 +188,7 @@ fun HomeScreen(
 
     var activeLayouts by remember { mutableStateOf(CardLayoutSolver.DEFAULT_LAYOUTS) }
     var maximizedCard by remember { mutableStateOf<DashboardCard?>(null) }
+    var showInlineLyrics by remember { mutableStateOf(false) }
     var cardOrder by remember {
         mutableStateOf(
             listOf(
@@ -259,15 +290,27 @@ fun HomeScreen(
         )
     }
 
-    BackHandler(enabled = maximizedCard != null) {
-        maximizedCard = null
+    BackHandler(enabled = showMessagesOverlay || maximizedCard != null || showInlineLyrics) {
+        when {
+            showMessagesOverlay -> onToggleMessagesOverlay(false)
+            showInlineLyrics -> showInlineLyrics = false
+            maximizedCard != null -> maximizedCard = null
+        }
     }
 
-    LaunchedEffect(isPlayerMaximized, media.trackTitle, media.trackArtist) {
-        if (isPlayerMaximized) {
+    LaunchedEffect(isPlayerMaximized, showInlineLyrics, media.trackTitle, media.trackArtist) {
+        if (isPlayerMaximized || showInlineLyrics) {
             onLoadLyrics(false)
         } else {
             onClearLyrics()
+        }
+    }
+
+    // Auto-dismiss incoming WhatsApp/Messenger head-unit banner after 7s
+    LaunchedEffect(uiState.activeChatBanner?.id) {
+        if (uiState.activeChatBanner != null) {
+            delay(7000L)
+            onDismissChatBanner()
         }
     }
 
@@ -861,9 +904,11 @@ fun HomeScreen(
                             media = media,
                             audio = audio,
                             isPlaying = isPlaying,
+                            showInlineLyrics = true,
                             scale = scale,
                             reserveResizeCornerSpace = false,
                             moveHandle = playerMoveHandle,
+                            onToggleInlineLyrics = { maximizedCard = null },
                             onMediaPrevious = onMediaPrevious,
                             onMediaRewind10 = onMediaRewind10,
                             onMediaPlayPause = onMediaPlayPause,
@@ -873,7 +918,6 @@ fun HomeScreen(
                             onVolumeUp = onVolumeUp,
                             onToggleMute = onToggleMute,
                             onOpenBluetoothSettings = onOpenBluetoothSettings,
-                            onOpenYouTubeMusic = onOpenYouTubeMusic,
                             onGrantNotificationAccess = onGrantNotificationAccess,
                             onRemoveCard = { handleRemoveCard(DashboardCard.PLAYER) },
                             modifier = Modifier
@@ -895,13 +939,62 @@ fun HomeScreen(
                                 isPlaying = isPlaying,
                                 isMaximized = isPlayerMaximized,
                                 onGrantNotificationAccess = onGrantNotificationAccess,
-                                onOpenYouTubeMusic = onOpenYouTubeMusic,
+                                onOpenMusicApp = onOpenBluetoothMusicApp,
                                 onRetry = { onLoadLyrics(true) },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(bottom = 8.dp)
                             )
                         }
+                    }
+                } else if (!isPlayerMaximized && showInlineLyrics) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = padH, end = padH, top = topContentPad, bottom = padV),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = media.trackTitle ?: stringResource(R.string.bt_player_title),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                onClick = { showInlineLyrics = false },
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("player_close_inline_lyrics")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.back_cd),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        LyricsPanel(
+                            lyricsState = uiState.lyrics,
+                            media = media,
+                            isPlaying = isPlaying,
+                            isMaximized = true,
+                            onGrantNotificationAccess = onGrantNotificationAccess,
+                            onOpenMusicApp = onOpenBluetoothMusicApp,
+                            onRetry = { onLoadLyrics(true) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp)
+                        )
                     }
                 } else {
                     Column(
@@ -914,9 +1007,17 @@ fun HomeScreen(
                             media = media,
                             audio = audio,
                             isPlaying = isPlaying,
+                            showInlineLyrics = showInlineLyrics,
                             scale = scale,
                             reserveResizeCornerSpace = !isPlayerMaximized,
                             moveHandle = playerMoveHandle,
+                            onToggleInlineLyrics = {
+                                if (isPlayerMaximized) {
+                                    maximizedCard = null
+                                } else {
+                                    showInlineLyrics = !showInlineLyrics
+                                }
+                            },
                             onMediaPrevious = onMediaPrevious,
                             onMediaRewind10 = onMediaRewind10,
                             onMediaPlayPause = onMediaPlayPause,
@@ -926,7 +1027,6 @@ fun HomeScreen(
                             onVolumeUp = onVolumeUp,
                             onToggleMute = onToggleMute,
                             onOpenBluetoothSettings = onOpenBluetoothSettings,
-                            onOpenYouTubeMusic = onOpenYouTubeMusic,
                             onGrantNotificationAccess = onGrantNotificationAccess,
                             onRemoveCard = { handleRemoveCard(DashboardCard.PLAYER) },
                             modifier = if (isPlayerMaximized) {
@@ -943,7 +1043,7 @@ fun HomeScreen(
                                 isPlaying = isPlaying,
                                 isMaximized = isPlayerMaximized,
                                 onGrantNotificationAccess = onGrantNotificationAccess,
-                                onOpenYouTubeMusic = onOpenYouTubeMusic,
+                                onOpenMusicApp = onOpenBluetoothMusicApp,
                                 onRetry = { onLoadLyrics(true) },
                                 modifier = Modifier
                                     .weight(0.48f)
@@ -1076,6 +1176,46 @@ fun HomeScreen(
             }
         }
         }
+
+        // Floating WhatsApp / Messenger Head-Unit Banner
+        val banner = uiState.activeChatBanner
+        AnimatedVisibility(
+            visible = banner != null && !showMessagesOverlay,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(20f)
+        ) {
+            if (banner != null) {
+                CarChatBannerCard(
+                    notification = banner,
+                    onClick = {
+                        onDismissChatBanner()
+                        onToggleMessagesOverlay(true)
+                    },
+                    onDismiss = onDismissChatBanner
+                )
+            }
+        }
+
+        // Expandable WhatsApp & Messenger Inbox Overlay
+        AnimatedVisibility(
+            visible = showMessagesOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(25f)
+        ) {
+            CarMessagesInboxOverlay(
+                notifications = uiState.chatNotifications,
+                hasNotificationAccess = uiState.media.hasNotificationAccess,
+                onClose = { onToggleMessagesOverlay(false) },
+                onClearAll = onClearChatNotifications,
+                onGrantAccess = onGrantNotificationAccess
+            )
+        }
     }
 }
 
@@ -1084,9 +1224,11 @@ private fun PlayerControlsPane(
     media: MediaPlayerUiState,
     audio: CarAudioSnapshot,
     isPlaying: Boolean,
+    showInlineLyrics: Boolean,
     scale: Float,
     reserveResizeCornerSpace: Boolean,
     moveHandle: @Composable () -> Unit,
+    onToggleInlineLyrics: () -> Unit,
     onMediaPrevious: () -> Unit,
     onMediaRewind10: () -> Unit,
     onMediaPlayPause: () -> Unit,
@@ -1096,24 +1238,49 @@ private fun PlayerControlsPane(
     onVolumeUp: () -> Unit,
     onToggleMute: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
-    onOpenYouTubeMusic: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onRemoveCard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var displayPosMs by remember(
+        media.trackTitle,
+        media.positionMs,
+        media.lastPositionUpdateTimeMs,
+        media.isPlaying
+    ) {
+        mutableLongStateOf(media.currentEstimatedPositionMs())
+    }
+
+    LaunchedEffect(
+        media.trackTitle,
+        media.positionMs,
+        media.lastPositionUpdateTimeMs,
+        media.isPlaying,
+        media.durationMs
+    ) {
+        displayPosMs = media.currentEstimatedPositionMs()
+        if (media.isPlaying) {
+            while (isActive) {
+                delay(1000L)
+                displayPosMs = media.currentEstimatedPositionMs()
+            }
+        }
+    }
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 1. Header: Bluetooth Status + YouTube Music Chip
+        // 1. Header: Bluetooth / Wi-Fi Transport Status + Wi-Fi Lyrics Toggle + Move/Remove
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val isLinked = media.isBluetoothConnected || media.isWifiBridgeConnected
             Surface(
                 onClick = onOpenBluetoothSettings,
-                color = if (media.isBluetoothConnected) {
+                color = if (isLinked) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surfaceVariant
@@ -1125,35 +1292,41 @@ private fun PlayerControlsPane(
             ) {
                 Row(
                     modifier = Modifier.padding(
-                        horizontal = (11f * scale).dp,
-                        vertical = (6f * scale).dp
+                        horizontal = (10f * scale).dp,
+                        vertical = (5f * scale).dp
                     ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((6f * scale).dp)
+                    horizontalArrangement = Arrangement.spacedBy((5f * scale).dp)
                 ) {
                     Icon(
-                        imageVector = if (media.isBluetoothConnected) {
-                            Icons.Outlined.BluetoothConnected
-                        } else {
-                            Icons.Outlined.Bluetooth
+                        imageVector = when {
+                            media.isBluetoothConnected -> Icons.Outlined.BluetoothConnected
+                            media.isWifiBridgeConnected -> Icons.Outlined.Wifi
+                            else -> Icons.Outlined.Bluetooth
                         },
                         contentDescription = stringResource(R.string.car_bluetooth),
-                        tint = if (media.isBluetoothConnected) {
+                        tint = if (isLinked) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.primary
                         },
-                        modifier = Modifier.size((15f * scale).dp)
+                        modifier = Modifier.size((14f * scale).dp)
                     )
                     Text(
-                        text = media.bluetoothDeviceName?.let {
-                            stringResource(R.string.bt_connected_format, it)
-                        } ?: stringResource(R.string.bt_ready),
+                        text = when {
+                            media.transportSource == MediaTransportSource.BT_AND_WIFI ->
+                                stringResource(R.string.bt_wifi_connected)
+                            media.isBluetoothConnected && media.bluetoothDeviceName != null ->
+                                stringResource(R.string.bt_connected_format, media.bluetoothDeviceName)
+                            media.isWifiBridgeConnected ->
+                                stringResource(R.string.wifi_connected_badge)
+                            else -> stringResource(R.string.bt_ready)
+                        },
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = (12f * scale).sp,
-                            lineHeight = (15f * scale).sp
+                            fontSize = (11.5f * scale).sp,
+                            lineHeight = (14f * scale).sp
                         ),
-                        color = if (media.isBluetoothConnected) {
+                        color = if (isLinked) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -1164,7 +1337,7 @@ private fun PlayerControlsPane(
                 }
             }
 
-            Spacer(modifier = Modifier.width((6f * scale).dp))
+            Spacer(modifier = Modifier.width((5f * scale).dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1173,31 +1346,39 @@ private fun PlayerControlsPane(
                 moveHandle()
 
                 Surface(
-                    onClick = onOpenYouTubeMusic,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    onClick = onToggleInlineLyrics,
+                    color = if (showInlineLyrics) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.testTag("open_yt_music_chip")
+                    border = BorderStroke(
+                        1.dp,
+                        if (showInlineLyrics) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier.testTag("player_lyrics_chip")
                 ) {
                     Row(
                         modifier = Modifier.padding(
-                            horizontal = (11f * scale).dp,
-                            vertical = (6f * scale).dp
+                            horizontal = (9f * scale).dp,
+                            vertical = (5f * scale).dp
                         ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((6f * scale).dp)
+                        horizontalArrangement = Arrangement.spacedBy((4f * scale).dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MusicNote,
-                            contentDescription = null,
+                            imageVector = Icons.Outlined.LibraryMusic,
+                            contentDescription = stringResource(R.string.bt_lyrics_button),
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size((15f * scale).dp)
+                            modifier = Modifier.size((14f * scale).dp)
                         )
                         Text(
-                            text = media.sourceAppLabel ?: stringResource(R.string.ytm_open_app),
+                            text = stringResource(R.string.bt_lyrics_button),
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = (12f * scale).sp,
-                                lineHeight = (15f * scale).sp
+                                fontSize = (11.5f * scale).sp,
+                                lineHeight = (14f * scale).sp
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -1209,26 +1390,26 @@ private fun PlayerControlsPane(
                 IconButton(
                     onClick = onRemoveCard,
                     modifier = Modifier
-                        .size((32f * scale).dp.coerceAtLeast(30.dp))
+                        .size((30f * scale).dp.coerceAtLeast(28.dp))
                         .testTag("player_remove_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.card_remove_cd),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size((16f * scale).dp)
+                        modifier = Modifier.size((15f * scale).dp)
                     )
                 }
             }
         }
 
-        // 2. Now Playing: Album Art + Track Title & Artist
+        // 2. Now Playing: Album Art + Track Title, Artist & Elapsed/Total Time
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((14f * scale).dp)
+            horizontalArrangement = Arrangement.spacedBy((12f * scale).dp)
         ) {
-            val artSize = (68f * scale).dp
+            val artSize = (64f * scale).dp
             val artCorner = (12f * scale).dp
             val albumArt = media.albumArt
             if (albumArt != null) {
@@ -1252,7 +1433,7 @@ private fun PlayerControlsPane(
                         imageVector = Icons.Outlined.MusicNote,
                         contentDescription = stringResource(R.string.bt_player_title),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size((32f * scale).dp)
+                        modifier = Modifier.size((30f * scale).dp)
                     )
                 }
             }
@@ -1262,10 +1443,10 @@ private fun PlayerControlsPane(
                 verticalArrangement = Arrangement.spacedBy((3f * scale).dp)
             ) {
                 Text(
-                    text = media.trackTitle ?: stringResource(R.string.ytm_no_track),
+                    text = media.trackTitle ?: stringResource(R.string.bt_no_track),
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = (19f * scale).sp,
-                        lineHeight = (24f * scale).sp,
+                        fontSize = (18f * scale).sp,
+                        lineHeight = (22f * scale).sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1276,13 +1457,13 @@ private fun PlayerControlsPane(
 
                 val subtitleText = listOfNotNull(media.trackArtist, media.trackAlbum)
                     .joinToString(" · ")
-                    .ifEmpty { stringResource(R.string.ytm_tap_play_hint) }
+                    .ifEmpty { stringResource(R.string.bt_tap_play_hint) }
 
                 Text(
                     text = subtitleText,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = (13.5f * scale).sp,
-                        lineHeight = (18f * scale).sp
+                        fontSize = (13f * scale).sp,
+                        lineHeight = (17f * scale).sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1290,7 +1471,42 @@ private fun PlayerControlsPane(
                     modifier = Modifier.testTag("player_track_subtitle")
                 )
 
-                if (!media.hasNotificationAccess) {
+                if (media.trackTitle != null && (media.durationMs > 0L || displayPosMs > 0L)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((6f * scale).dp)
+                    ) {
+                        val progress = if (media.durationMs > 0L) {
+                            (displayPosMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height((4f * scale).dp)
+                        )
+                        val timeText = if (media.durationMs > 0L) {
+                            "${CarMediaRepository.formatDurationMs(displayPosMs)} / ${CarMediaRepository.formatDurationMs(media.durationMs)}"
+                        } else {
+                            CarMediaRepository.formatDurationMs(displayPosMs)
+                        }
+                        Text(
+                            text = timeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (10.5f * scale).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("player_track_time")
+                        )
+                    }
+                } else if (!media.hasNotificationAccess) {
                     Surface(
                         onClick = onGrantNotificationAccess,
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -1314,9 +1530,9 @@ private fun PlayerControlsPane(
                                 modifier = Modifier.size((13f * scale).dp)
                             )
                             Text(
-                                text = stringResource(R.string.ytm_grant_access),
+                                text = stringResource(R.string.bt_grant_access),
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = (11.5f * scale).sp,
+                                    fontSize = (11f * scale).sp,
                                     lineHeight = (14f * scale).sp
                                 ),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1508,6 +1724,278 @@ private fun PlayerControlsPane(
                 else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.width((38f * scale).dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun CarChatBannerCard(
+    notification: CarChatNotification,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val badgeColor = if (notification.app == ChatAppType.WHATSAPP) {
+        Color(0xFF25D366)
+    } else {
+        Color(0xFF0084FF)
+    }
+
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.5.dp, badgeColor.copy(alpha = 0.8f)),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+            .widthIn(max = 520.dp)
+            .testTag("car_chat_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(badgeColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Chat,
+                    contentDescription = notification.app.displayName,
+                    tint = badgeColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = notification.app.displayName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = badgeColor
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = notification.sender,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = notification.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("car_chat_banner_dismiss")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.chat_dismiss_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarMessagesInboxOverlay(
+    notifications: List<CarChatNotification>,
+    hasNotificationAccess: Boolean,
+    onClose: () -> Unit,
+    onClearAll: () -> Unit,
+    onGrantAccess: () -> Unit
+) {
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.58f))
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onClose() })
+            }
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {})
+                }
+                .testTag("car_messages_inbox")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MarkChatRead,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = stringResource(R.string.chat_inbox_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (notifications.isNotEmpty()) {
+                            TextButton(
+                                onClick = onClearAll,
+                                modifier = Modifier.testTag("chat_clear_all_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = stringResource(R.string.chat_clear_all))
+                            }
+                        }
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_inbox_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.back_cd)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                if (notifications.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChatBubbleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.chat_inbox_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!hasNotificationAccess) {
+                            FilledTonalButton(onClick = onGrantAccess) {
+                                Text(text = stringResource(R.string.bt_grant_access))
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 6.dp)
+                    ) {
+                        items(notifications, key = { it.id }) { item ->
+                            val badgeColor = if (item.app == ChatAppType.WHATSAPP) {
+                                Color(0xFF25D366)
+                            } else {
+                                Color(0xFF0084FF)
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .padding(top = 4.dp)
+                                            .clip(CircleShape)
+                                            .background(badgeColor)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${item.app.displayName} · ${item.sender}",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = timeFmt.format(Date(item.timestampMs)),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = item.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

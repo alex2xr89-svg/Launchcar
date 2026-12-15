@@ -58,7 +58,7 @@ fun LyricsPanel(
     isPlaying: Boolean,
     isMaximized: Boolean,
     onGrantNotificationAccess: () -> Unit,
-    onOpenYouTubeMusic: () -> Unit,
+    onOpenMusicApp: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -277,14 +277,14 @@ fun LyricsPanel(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.size(6.dp))
-                                    Text(text = stringResource(R.string.ytm_grant_access))
+                                    Text(text = stringResource(R.string.bt_grant_access))
                                 }
                             } else {
                                 FilledTonalButton(
-                                    onClick = onOpenYouTubeMusic,
-                                    modifier = Modifier.testTag("lyrics_open_ytm_button")
+                                    onClick = onOpenMusicApp,
+                                    modifier = Modifier.testTag("lyrics_open_music_button")
                                 ) {
-                                    Text(text = stringResource(R.string.ytm_open_app))
+                                    Text(text = stringResource(R.string.bt_open_music))
                                 }
                             }
                         }

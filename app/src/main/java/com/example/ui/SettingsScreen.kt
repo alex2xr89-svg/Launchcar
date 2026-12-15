@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,19 +26,24 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.launcher.AppEntry
+import com.example.launcher.CompanionDeviceRole
+import com.example.launcher.GpsSourceMode
 import com.example.launcher.LauncherUiState
 import com.example.launcher.OdometerDisplayMode
 import com.example.ui.theme.LauncherAccentStyle
@@ -87,12 +99,27 @@ fun SettingsScreen(
     onSetCardVisible: (DashboardCard, Boolean) -> Unit,
     onSetOdometerDisplayMode: (OdometerDisplayMode) -> Unit,
     onResetAllCardsAndLayouts: () -> Unit,
+    onSetCompanionRole: (CompanionDeviceRole) -> Unit,
+    onSetCompanionWifiHost: (String) -> Unit,
+    onSetCompanionBtAddress: (String) -> Unit,
+    onSetGpsSourceMode: (GpsSourceMode) -> Unit,
+    onRefreshCompanionBridge: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
     onUnhideApp: (AppEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     var showHiddenApps by remember { mutableStateOf(false) }
+    var wifiIpDraft by remember(uiState.settings.companionWifiHost) {
+        mutableStateOf(uiState.settings.companionWifiHost)
+    }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        onRefreshCompanionBridge()
+    }
 
     Column(
         modifier = modifier
@@ -204,6 +231,303 @@ fun SettingsScreen(
                         testTag = "switch_start_on_boot",
                         onCheckedChange = onSetStartOnBoot
                     )
+                }
+
+                SettingsSection(title = stringResource(R.string.settings_section_link)) {
+                    val bridge = uiState.companionBridge
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = stringResource(R.string.link_role_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.link_role_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ThemeChip(
+                                label = stringResource(R.string.link_role_receiver),
+                                selected = uiState.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER,
+                                testTag = "link_role_receiver",
+                                onClick = { onSetCompanionRole(CompanionDeviceRole.CAR_RECEIVER) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ThemeChip(
+                                label = stringResource(R.string.link_role_transmitter),
+                                selected = uiState.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER,
+                                testTag = "link_role_transmitter",
+                                onClick = { onSetCompanionRole(CompanionDeviceRole.PHONE_TRANSMITTER) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ThemeChip(
+                                label = stringResource(R.string.link_role_off),
+                                selected = uiState.settings.companionRole == CompanionDeviceRole.OFF,
+                                testTag = "link_role_off",
+                                onClick = { onSetCompanionRole(CompanionDeviceRole.OFF) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (uiState.settings.companionRole != CompanionDeviceRole.OFF) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val statusText = buildString {
+                                append("Wi-Fi: ")
+                                append(
+                                    when {
+                                        bridge.isWifiConnected -> "Conectado"
+                                        bridge.isWifiServerListening -> "Escuchando (${bridge.localIpAddresses.firstOrNull() ?: "47471"})"
+                                        !bridge.discoveredCarHost.isNullOrBlank() -> "Auto: ${bridge.discoveredCarHost}"
+                                        else -> "Esperando"
+                                    }
+                                )
+                                append(" · BT: ")
+                                append(
+                                    when {
+                                        bridge.isBluetoothConnected -> bridge.connectedPeerName ?: "Conectado"
+                                        bridge.isBluetoothServerListening -> "Listo"
+                                        !bridge.hasBluetoothPermission -> "Sin permiso"
+                                        !bridge.isBluetoothAdapterEnabled -> "BT apagado"
+                                        else -> "Esperando"
+                                    }
+                                )
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (bridge.isAnyLinkConnected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.testTag("link_status_summary")
+                            )
+                        }
+                    }
+
+                    if (uiState.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Text(
+                                text = stringResource(R.string.link_gps_source_title),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = stringResource(R.string.link_gps_source_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ThemeChip(
+                                    label = stringResource(R.string.link_gps_phone_priority),
+                                    selected = uiState.settings.gpsSourceMode == GpsSourceMode.PHONE_PRIORITY,
+                                    testTag = "gps_mode_phone_priority",
+                                    onClick = { onSetGpsSourceMode(GpsSourceMode.PHONE_PRIORITY) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ThemeChip(
+                                    label = stringResource(R.string.link_gps_phone_only),
+                                    selected = uiState.settings.gpsSourceMode == GpsSourceMode.PHONE_ONLY,
+                                    testTag = "gps_mode_phone_only",
+                                    onClick = { onSetGpsSourceMode(GpsSourceMode.PHONE_ONLY) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ThemeChip(
+                                    label = stringResource(R.string.link_gps_car_local),
+                                    selected = uiState.settings.gpsSourceMode == GpsSourceMode.CAR_LOCAL,
+                                    testTag = "gps_mode_car_local",
+                                    onClick = { onSetGpsSourceMode(GpsSourceMode.CAR_LOCAL) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Wifi,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.link_wifi_ip_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                        if (wifiIpDraft.isEmpty()) {
+                                            Text(
+                                                text = bridge.discoveredCarHost ?: stringResource(R.string.link_wifi_ip_hint),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = wifiIpDraft,
+                                            onValueChange = { wifiIpDraft = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("link_wifi_ip_input")
+                                        )
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = { onSetCompanionWifiHost(wifiIpDraft) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("link_wifi_ip_save")
+                                ) {
+                                    Text(text = "Conectar")
+                                }
+                            }
+
+                            if (bridge.pairedBluetoothDevices.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = stringResource(R.string.link_bt_device_title),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    bridge.pairedBluetoothDevices.take(5).forEach { device ->
+                                        val selected = uiState.settings.companionBtAddress == device.address
+                                        ThemeChip(
+                                            label = "${device.name} (${device.address.takeLast(5)})",
+                                            selected = selected,
+                                            testTag = "bt_peer_${device.address}",
+                                            onClick = {
+                                                onSetCompanionBtAddress(if (selected) "" else device.address)
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !bridge.hasBluetoothPermission) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    btPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.BLUETOOTH_CONNECT,
+                                            Manifest.permission.BLUETOOTH_SCAN,
+                                            Manifest.permission.BLUETOOTH_ADVERTISE
+                                        )
+                                    )
+                                }
+                                .padding(20.dp)
+                                .testTag("settings_grant_bt_permission"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Bluetooth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.link_grant_bt_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = stringResource(R.string.link_grant_bt_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onOpenNotificationAccess)
+                            .padding(20.dp)
+                            .testTag("settings_grant_notif_access"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.link_grant_notif_title),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = stringResource(R.string.link_grant_notif_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            color = if (uiState.media.hasNotificationAccess) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = if (uiState.media.hasNotificationAccess) "Activo" else "Activar",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (uiState.media.hasNotificationAccess) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
 
                 SettingsSection(title = stringResource(R.string.settings_section_cards)) {

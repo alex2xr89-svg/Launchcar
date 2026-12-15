@@ -38,7 +38,19 @@ data class NormalizedTrackQuery(
 
 class LyricsRepository {
 
-    private val cache = LruCache<String, LyricsUiState>(24)
+    private val cache = LruCache<String, LyricsUiState>(6)
+
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        ) {
+            cache.evictAll()
+        }
+    }
+
+    fun clearCache() {
+        cache.evictAll()
+    }
 
     suspend fun fetchLyrics(
         rawTitle: String?,

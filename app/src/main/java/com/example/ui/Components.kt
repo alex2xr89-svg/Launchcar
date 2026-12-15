@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.launcher.AppEntry
 
@@ -498,10 +501,12 @@ fun BottomTaskbar(
     showIcons: Boolean,
     currentPage: Int,
     clockText: String,
+    unreadMessageCount: Int,
     loadIcon: suspend (AppEntry) -> ImageBitmap?,
     onSelectHome: () -> Unit,
     onSelectDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenMessages: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -611,6 +616,47 @@ fun BottomTaskbar(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 4.dp)
                         )
+                    }
+
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        androidx.compose.material3.IconButton(
+                            onClick = onOpenMessages,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("taskbar_messages_button")
+                        ) {
+                            Icon(
+                                imageVector = if (unreadMessageCount > 0) {
+                                    Icons.Rounded.ChatBubble
+                                } else {
+                                    Icons.Outlined.ChatBubbleOutline
+                                },
+                                contentDescription = stringResource(R.string.taskbar_messages_cd),
+                                tint = if (unreadMessageCount > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (unreadMessageCount > 0) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = CircleShape,
+                                modifier = Modifier.padding(top = 2.dp, end = 2.dp)
+                            ) {
+                                Text(
+                                    text = unreadMessageCount.coerceAtMost(9).toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                )
+                            }
+                        }
                     }
 
                     androidx.compose.material3.IconButton(
