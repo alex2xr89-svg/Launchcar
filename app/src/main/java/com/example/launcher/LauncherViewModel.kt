@@ -51,6 +51,7 @@ data class LauncherUiState(
     val maps: CarMapsUiState = CarMapsUiState(),
     val odometer: OdometerUiState = OdometerUiState(),
     val equalizer: CarEqualizerUiState = CarEqualizerUiState(),
+    val weather: WeatherData = WeatherData(),
     val statusMessage: String? = null
 )
 
@@ -76,6 +77,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val odometerStateFlow = MutableStateFlow(
         OdometerUiState(hasLocationPermission = locationRepository.hasLocationPermission())
     )
+    private val weatherStateFlow = MutableStateFlow(WeatherData())
     private var pendingOdometerMeters = 0.0
     private var lyricsFetchJob: Job? = null
     private var mapSearchJob: Job? = null
@@ -111,6 +113,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     init {
         registerReceivers()
         refreshApps()
+        refreshWeather()
         viewModelScope.launch {
             val snapshot = preferences.getSnapshot()
             val currentEq = equalizerRepository.eqState.value
@@ -154,9 +157,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     lyricsStateFlow,
                     mapsStateFlow,
                     odometerStateFlow,
-                    equalizerRepository.eqState
-                ) { lyrics, maps, odo, eq ->
-                    SecondaryCombineState(lyrics, maps, odo, eq)
+                    equalizerRepository.eqState,
+                    weatherStateFlow
+                ) { lyrics, maps, odo, eq, weather ->
+                    SecondaryCombineState(lyrics, maps, odo, eq, weather)
                 }
             ) { core, recentPkgs, mediaState, secondary ->
                 val installed = core.installed
@@ -215,6 +219,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         totalDistanceKm = settings.odometerTotalKm + (pendingOdometerMeters / 1000.0)
                     ),
                     equalizer = secondary.equalizer,
+                    weather = secondary.weather,
                     statusMessage = statusMessageFlow.value
                 )
             }.collect { state ->
@@ -759,6 +764,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun refreshWeather() {
+        viewModelScope.launch {
+            val maps = mapsStateFlow.value
+            val lat = maps.latitude ?: 19.4326
+            val lon = maps.longitude ?: -99.1332
+            val cityName = if (maps.latitude != null) "Ubicación Actual" else "Ciudad de México"
+            val data = WeatherRepository.fetchWeather(lat, lon, cityName)
+            weatherStateFlow.value = data
+        }
+    }
+
+    fun saveWeatherCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch {
+            preferences.setWeatherCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetWeatherCardLayout() {
+        viewModelScope.launch {
+            preferences.resetWeatherCardLayout()
+        }
+    }
+
     fun setCardVisible(card: com.example.ui.DashboardCard, visible: Boolean) {
         viewModelScope.launch {
             preferences.setCardVisible(card, visible)
@@ -916,7 +949,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val lyrics: LyricsUiState,
         val maps: CarMapsUiState,
         val odometer: OdometerUiState,
-        val equalizer: CarEqualizerUiState
+        val equalizer: CarEqualizerUiState,
+        val weather: WeatherData
     )
 
     private data class TelemetrySnapshot(

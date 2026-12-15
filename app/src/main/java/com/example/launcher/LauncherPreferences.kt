@@ -34,6 +34,7 @@ data class LauncherSettingsState(
     val showOdometerCard: Boolean = true,
     val showEqualizerCard: Boolean = true,
     val showClockCard: Boolean = true,
+    val showWeatherCard: Boolean = true,
     val odometerDisplayMode: OdometerDisplayMode = OdometerDisplayMode.ANALOG,
     val playerWidthFraction: Float = 0.32f,
     val playerHeightFraction: Float = 0.48f,
@@ -47,11 +48,15 @@ data class LauncherSettingsState(
     val odometerHeightFraction: Float = 0.48f,
     val odometerPosXFraction: Float = 0.34f,
     val odometerPosYFraction: Float = 0.0f,
-    val equalizerWidthFraction: Float = 0.485f,
+    val equalizerWidthFraction: Float = 0.32f,
     val equalizerHeightFraction: Float = 0.48f,
     val equalizerPosXFraction: Float = 0.0f,
     val equalizerPosYFraction: Float = 1.0f,
-    val clockWidthFraction: Float = 0.485f,
+    val weatherWidthFraction: Float = 0.32f,
+    val weatherHeightFraction: Float = 0.48f,
+    val weatherPosXFraction: Float = 0.5f,
+    val weatherPosYFraction: Float = 1.0f,
+    val clockWidthFraction: Float = 0.32f,
     val clockHeightFraction: Float = 0.48f,
     val clockPosXFraction: Float = 1.0f,
     val clockPosYFraction: Float = 1.0f,
@@ -68,6 +73,7 @@ data class LauncherSettingsState(
         DashboardCard.ODOMETER -> showOdometerCard
         DashboardCard.EQUALIZER -> showEqualizerCard
         DashboardCard.CLOCK -> showClockCard
+        DashboardCard.WEATHER -> showWeatherCard
     }
 
     fun visibleCards(): List<DashboardCard> =
@@ -121,6 +127,12 @@ class LauncherPreferences(private val context: Context) {
         val CLOCK_POS_X_FRACTION = floatPreferencesKey("clock_pos_x_fraction")
         val CLOCK_POS_Y_FRACTION = floatPreferencesKey("clock_pos_y_fraction")
         val CLOCK_LAYOUT_CUSTOMIZED = booleanPreferencesKey("clock_layout_customized")
+        val SHOW_WEATHER_CARD = booleanPreferencesKey("show_weather_card")
+        val WEATHER_WIDTH_FRACTION = floatPreferencesKey("weather_width_fraction")
+        val WEATHER_HEIGHT_FRACTION = floatPreferencesKey("weather_height_fraction")
+        val WEATHER_POS_X_FRACTION = floatPreferencesKey("weather_pos_x_fraction")
+        val WEATHER_POS_Y_FRACTION = floatPreferencesKey("weather_pos_y_fraction")
+        val WEATHER_LAYOUT_CUSTOMIZED = booleanPreferencesKey("weather_layout_customized")
         val ODOMETER_DISPLAY_MODE = stringPreferencesKey("odometer_display_mode")
         val ODOMETER_TOTAL_METERS = longPreferencesKey("odometer_total_meters")
         val UI_SCALE = floatPreferencesKey("ui_scale")
@@ -135,14 +147,14 @@ class LauncherPreferences(private val context: Context) {
         }
         val playerCustomized = prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] ?: false
         val playerW = if (playerCustomized) {
-            (prefs[Keys.PLAYER_WIDTH_FRACTION] ?: 0.485f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.PLAYER_WIDTH_FRACTION] ?: 0.32f).coerceIn(0.22f, 1.0f)
         } else {
-            0.485f
+            0.32f
         }
         val playerH = if (playerCustomized) {
-            (prefs[Keys.PLAYER_HEIGHT_FRACTION] ?: 0.51f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.PLAYER_HEIGHT_FRACTION] ?: 0.48f).coerceIn(0.22f, 1.0f)
         } else {
-            0.51f
+            0.48f
         }
         val playerX = if (playerCustomized) {
             (prefs[Keys.PLAYER_POS_X_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
@@ -157,14 +169,14 @@ class LauncherPreferences(private val context: Context) {
 
         val mapsCustomized = prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] ?: false
         val mapsW = if (mapsCustomized) {
-            (prefs[Keys.MAPS_WIDTH_FRACTION] ?: 0.485f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.MAPS_WIDTH_FRACTION] ?: 0.32f).coerceIn(0.22f, 1.0f)
         } else {
-            0.485f
+            0.32f
         }
         val mapsH = if (mapsCustomized) {
-            (prefs[Keys.MAPS_HEIGHT_FRACTION] ?: 0.55f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.MAPS_HEIGHT_FRACTION] ?: 0.48f).coerceIn(0.22f, 1.0f)
         } else {
-            0.55f
+            0.48f
         }
         val mapsX = if (mapsCustomized) {
             (prefs[Keys.MAPS_POS_X_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
@@ -179,31 +191,31 @@ class LauncherPreferences(private val context: Context) {
 
         val odoCustomized = prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] ?: false
         val odoW = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_WIDTH_FRACTION] ?: 0.485f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.ODOMETER_WIDTH_FRACTION] ?: 0.32f).coerceIn(0.22f, 1.0f)
         } else {
-            0.485f
+            0.32f
         }
         val odoH = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_HEIGHT_FRACTION] ?: 0.45f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.ODOMETER_HEIGHT_FRACTION] ?: 0.48f).coerceIn(0.22f, 1.0f)
         } else {
-            0.45f
+            0.48f
         }
         val odoX = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_POS_X_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
+            (prefs[Keys.ODOMETER_POS_X_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
         } else {
-            0.0f
+            0.5f
         }
         val odoY = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_POS_Y_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+            (prefs[Keys.ODOMETER_POS_Y_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
         } else {
-            1.0f
+            0.0f
         }
 
         val eqCustomized = prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] ?: false
         val eqW = if (eqCustomized) {
-            (prefs[Keys.EQUALIZER_WIDTH_FRACTION] ?: 0.485f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.EQUALIZER_WIDTH_FRACTION] ?: 0.32f).coerceIn(0.22f, 1.0f)
         } else {
-            0.485f
+            0.32f
         }
         val eqH = if (eqCustomized) {
             (prefs[Keys.EQUALIZER_HEIGHT_FRACTION] ?: 0.48f).coerceIn(0.22f, 1.0f)
@@ -223,9 +235,9 @@ class LauncherPreferences(private val context: Context) {
 
         val clockCustomized = prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] ?: false
         val clockW = if (clockCustomized) {
-            (prefs[Keys.CLOCK_WIDTH_FRACTION] ?: 0.485f).coerceIn(0.22f, 1.0f)
+            (prefs[Keys.CLOCK_WIDTH_FRACTION] ?: 0.32f).coerceIn(0.22f, 1.0f)
         } else {
-            0.485f
+            0.32f
         }
         val clockH = if (clockCustomized) {
             (prefs[Keys.CLOCK_HEIGHT_FRACTION] ?: 0.48f).coerceIn(0.22f, 1.0f)
@@ -239,6 +251,28 @@ class LauncherPreferences(private val context: Context) {
         }
         val clockY = if (clockCustomized) {
             (prefs[Keys.CLOCK_POS_Y_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+        } else {
+            1.0f
+        }
+
+        val weatherCustomized = prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] ?: false
+        val weatherW = if (weatherCustomized) {
+            (prefs[Keys.WEATHER_WIDTH_FRACTION] ?: 0.32f).coerceIn(0.22f, 1.0f)
+        } else {
+            0.32f
+        }
+        val weatherH = if (weatherCustomized) {
+            (prefs[Keys.WEATHER_HEIGHT_FRACTION] ?: 0.48f).coerceIn(0.22f, 1.0f)
+        } else {
+            0.48f
+        }
+        val weatherX = if (weatherCustomized) {
+            (prefs[Keys.WEATHER_POS_X_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
+        } else {
+            0.5f
+        }
+        val weatherY = if (weatherCustomized) {
+            (prefs[Keys.WEATHER_POS_Y_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
         } else {
             1.0f
         }
@@ -261,6 +295,7 @@ class LauncherPreferences(private val context: Context) {
             showOdometerCard = prefs[Keys.SHOW_ODOMETER_CARD] ?: true,
             showEqualizerCard = prefs[Keys.SHOW_EQUALIZER_CARD] ?: true,
             showClockCard = prefs[Keys.SHOW_CLOCK_CARD] ?: true,
+            showWeatherCard = prefs[Keys.SHOW_WEATHER_CARD] ?: true,
             odometerDisplayMode = OdometerDisplayMode.fromKey(prefs[Keys.ODOMETER_DISPLAY_MODE]),
             playerWidthFraction = playerW,
             playerHeightFraction = playerH,
@@ -278,6 +313,10 @@ class LauncherPreferences(private val context: Context) {
             equalizerHeightFraction = eqH,
             equalizerPosXFraction = eqX,
             equalizerPosYFraction = eqY,
+            weatherWidthFraction = weatherW,
+            weatherHeightFraction = weatherH,
+            weatherPosXFraction = weatherX,
+            weatherPosYFraction = weatherY,
             clockWidthFraction = clockW,
             clockHeightFraction = clockH,
             clockPosXFraction = clockX,
@@ -395,8 +434,8 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetPlayerCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.PLAYER_WIDTH_FRACTION] = 0.485f
-            prefs[Keys.PLAYER_HEIGHT_FRACTION] = 0.51f
+            prefs[Keys.PLAYER_WIDTH_FRACTION] = 0.32f
+            prefs[Keys.PLAYER_HEIGHT_FRACTION] = 0.48f
             prefs[Keys.PLAYER_POS_X_FRACTION] = 0.0f
             prefs[Keys.PLAYER_POS_Y_FRACTION] = 0.0f
         }
@@ -420,8 +459,8 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetMapsCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.MAPS_WIDTH_FRACTION] = 0.485f
-            prefs[Keys.MAPS_HEIGHT_FRACTION] = 0.55f
+            prefs[Keys.MAPS_WIDTH_FRACTION] = 0.32f
+            prefs[Keys.MAPS_HEIGHT_FRACTION] = 0.48f
             prefs[Keys.MAPS_POS_X_FRACTION] = 1.0f
             prefs[Keys.MAPS_POS_Y_FRACTION] = 0.0f
         }
@@ -445,10 +484,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetOdometerCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.ODOMETER_WIDTH_FRACTION] = 0.485f
-            prefs[Keys.ODOMETER_HEIGHT_FRACTION] = 0.45f
-            prefs[Keys.ODOMETER_POS_X_FRACTION] = 0.0f
-            prefs[Keys.ODOMETER_POS_Y_FRACTION] = 1.0f
+            prefs[Keys.ODOMETER_WIDTH_FRACTION] = 0.32f
+            prefs[Keys.ODOMETER_HEIGHT_FRACTION] = 0.48f
+            prefs[Keys.ODOMETER_POS_X_FRACTION] = 0.5f
+            prefs[Keys.ODOMETER_POS_Y_FRACTION] = 0.0f
         }
     }
 
@@ -470,7 +509,7 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetEqualizerCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.EQUALIZER_WIDTH_FRACTION] = 0.485f
+            prefs[Keys.EQUALIZER_WIDTH_FRACTION] = 0.32f
             prefs[Keys.EQUALIZER_HEIGHT_FRACTION] = 0.48f
             prefs[Keys.EQUALIZER_POS_X_FRACTION] = 0.0f
             prefs[Keys.EQUALIZER_POS_Y_FRACTION] = 1.0f
@@ -495,10 +534,35 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetClockCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.CLOCK_WIDTH_FRACTION] = 0.485f
+            prefs[Keys.CLOCK_WIDTH_FRACTION] = 0.32f
             prefs[Keys.CLOCK_HEIGHT_FRACTION] = 0.48f
             prefs[Keys.CLOCK_POS_X_FRACTION] = 1.0f
             prefs[Keys.CLOCK_POS_Y_FRACTION] = 1.0f
+        }
+    }
+
+    suspend fun setWeatherCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.WEATHER_WIDTH_FRACTION] = widthFraction.coerceIn(0.22f, 1.0f)
+            prefs[Keys.WEATHER_HEIGHT_FRACTION] = heightFraction.coerceIn(0.22f, 1.0f)
+            prefs[Keys.WEATHER_POS_X_FRACTION] = posXFraction.coerceIn(0f, 1f)
+            prefs[Keys.WEATHER_POS_Y_FRACTION] = posYFraction.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun resetWeatherCardLayout() {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] = false
+            prefs[Keys.WEATHER_WIDTH_FRACTION] = 0.32f
+            prefs[Keys.WEATHER_HEIGHT_FRACTION] = 0.48f
+            prefs[Keys.WEATHER_POS_X_FRACTION] = 0.5f
+            prefs[Keys.WEATHER_POS_Y_FRACTION] = 1.0f
         }
     }
 
@@ -524,6 +588,7 @@ class LauncherPreferences(private val context: Context) {
                 DashboardCard.ODOMETER -> prefs[Keys.SHOW_ODOMETER_CARD] = visible
                 DashboardCard.EQUALIZER -> prefs[Keys.SHOW_EQUALIZER_CARD] = visible
                 DashboardCard.CLOCK -> prefs[Keys.SHOW_CLOCK_CARD] = visible
+                DashboardCard.WEATHER -> prefs[Keys.SHOW_WEATHER_CARD] = visible
             }
         }
     }
@@ -540,10 +605,14 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SHOW_MAPS_CARD] = true
             prefs[Keys.SHOW_ODOMETER_CARD] = true
             prefs[Keys.SHOW_EQUALIZER_CARD] = true
+            prefs[Keys.SHOW_CLOCK_CARD] = true
+            prefs[Keys.SHOW_WEATHER_CARD] = true
             prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] = false
+            prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] = false
+            prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] = false
         }
     }
 

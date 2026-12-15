@@ -7,7 +7,8 @@ enum class DashboardCard {
     MAPS,
     ODOMETER,
     EQUALIZER,
-    CLOCK
+    CLOCK,
+    WEATHER
 }
 
 data class NormalizedCardLayout(
@@ -36,14 +37,16 @@ object CardLayoutSolver {
     val DEFAULT_PLAYER = NormalizedCardLayout(0.32f, 0.48f, 0.0f, 0.0f)
     val DEFAULT_ODOMETER = NormalizedCardLayout(0.32f, 0.48f, 0.5f, 0.0f)
     val DEFAULT_MAPS = NormalizedCardLayout(0.32f, 0.48f, 1.0f, 0.0f)
-    val DEFAULT_EQUALIZER = NormalizedCardLayout(0.485f, 0.48f, 0.0f, 1.0f)
-    val DEFAULT_CLOCK = NormalizedCardLayout(0.485f, 0.48f, 1.0f, 1.0f)
+    val DEFAULT_EQUALIZER = NormalizedCardLayout(0.32f, 0.48f, 0.0f, 1.0f)
+    val DEFAULT_WEATHER = NormalizedCardLayout(0.32f, 0.48f, 0.5f, 1.0f)
+    val DEFAULT_CLOCK = NormalizedCardLayout(0.32f, 0.48f, 1.0f, 1.0f)
 
     val DEFAULT_LAYOUTS: Map<DashboardCard, NormalizedCardLayout> = mapOf(
         DashboardCard.PLAYER to DEFAULT_PLAYER,
         DashboardCard.ODOMETER to DEFAULT_ODOMETER,
         DashboardCard.MAPS to DEFAULT_MAPS,
         DashboardCard.EQUALIZER to DEFAULT_EQUALIZER,
+        DashboardCard.WEATHER to DEFAULT_WEATHER,
         DashboardCard.CLOCK to DEFAULT_CLOCK
     )
 

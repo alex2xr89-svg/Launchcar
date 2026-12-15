@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.HorizontalDivider
@@ -291,6 +292,17 @@ fun SettingsScreen(
                         checked = uiState.settings.showClockCard,
                         testTag = "switch_card_clock",
                         onCheckedChange = { onSetCardVisible(DashboardCard.CLOCK, it) }
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.WbSunny,
+                        title = stringResource(R.string.settings_card_weather_title),
+                        subtitle = stringResource(R.string.settings_card_weather_desc),
+                        checked = uiState.settings.showWeatherCard,
+                        testTag = "switch_card_weather",
+                        onCheckedChange = { onSetCardVisible(DashboardCard.WEATHER, it) }
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)

@@ -139,6 +139,9 @@ fun HomeScreen(
     onResetEqualizerLayout: () -> Unit,
     onSaveClockLayout: (Float, Float, Float, Float) -> Unit,
     onResetClockLayout: () -> Unit,
+    onSaveWeatherLayout: (Float, Float, Float, Float) -> Unit,
+    onResetWeatherLayout: () -> Unit,
+    onRefreshWeather: () -> Unit,
     onRemoveCard: (DashboardCard) -> Unit,
     onOpenSettings: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
@@ -159,6 +162,7 @@ fun HomeScreen(
         mutableStateOf(
             listOf(
                 DashboardCard.CLOCK,
+                DashboardCard.WEATHER,
                 DashboardCard.EQUALIZER,
                 DashboardCard.MAPS,
                 DashboardCard.ODOMETER,
@@ -228,6 +232,12 @@ fun HomeScreen(
                 layout.posXFraction,
                 layout.posYFraction
             )
+            DashboardCard.WEATHER -> onSaveWeatherLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
         }
     }
 
@@ -236,6 +246,7 @@ fun HomeScreen(
     val isOdometerMaximized = maximizedCard == DashboardCard.ODOMETER
     val isEqualizerMaximized = maximizedCard == DashboardCard.EQUALIZER
     val isClockMaximized = maximizedCard == DashboardCard.CLOCK
+    val isWeatherMaximized = maximizedCard == DashboardCard.WEATHER
     val isPlayerMoving = movingCard == DashboardCard.PLAYER
     val isPlayerResizing = resizingCard == DashboardCard.PLAYER
 
@@ -314,6 +325,7 @@ fun HomeScreen(
             uiState.settings.showOdometerCard,
             uiState.settings.showEqualizerCard,
             uiState.settings.showClockCard,
+            uiState.settings.showWeatherCard,
             uiState.settings.playerWidthFraction,
             uiState.settings.playerHeightFraction,
             uiState.settings.playerPosXFraction,
@@ -334,6 +346,10 @@ fun HomeScreen(
             uiState.settings.clockHeightFraction,
             uiState.settings.clockPosXFraction,
             uiState.settings.clockPosYFraction,
+            uiState.settings.weatherWidthFraction,
+            uiState.settings.weatherHeightFraction,
+            uiState.settings.weatherPosXFraction,
+            uiState.settings.weatherPosYFraction,
             availWidthPx,
             availHeightPx
         ) {
@@ -368,6 +384,12 @@ fun HomeScreen(
                         uiState.settings.clockHeightFraction,
                         uiState.settings.clockPosXFraction,
                         uiState.settings.clockPosYFraction
+                    ),
+                    DashboardCard.WEATHER to NormalizedCardLayout(
+                        uiState.settings.weatherWidthFraction,
+                        uiState.settings.weatherHeightFraction,
+                        uiState.settings.weatherPosXFraction,
+                        uiState.settings.weatherPosYFraction
                     )
                 )
                 val visibleRawBounds = visibleCards.map { card ->
@@ -496,6 +518,7 @@ fun HomeScreen(
                 DashboardCard.ODOMETER -> onResetOdometerLayout()
                 DashboardCard.EQUALIZER -> onResetEqualizerLayout()
                 DashboardCard.CLOCK -> onResetClockLayout()
+                DashboardCard.WEATHER -> onResetWeatherLayout()
             }
             resolvedVisible.forEach { (c, layout) ->
                 if (c != card) saveLayoutFor(c, layout)
@@ -538,6 +561,7 @@ fun HomeScreen(
         val odometerZ = zIndexFor(DashboardCard.ODOMETER)
         val equalizerZ = zIndexFor(DashboardCard.EQUALIZER)
         val clockZ = zIndexFor(DashboardCard.CLOCK)
+        val weatherZ = zIndexFor(DashboardCard.WEATHER)
 
         if (visibleCards.isEmpty()) {
             Surface(
@@ -606,6 +630,36 @@ fun HomeScreen(
                 onResetLayout = { resetCard(DashboardCard.CLOCK) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.CLOCK) },
                 modifier = Modifier.zIndex(clockZ)
+            )
+        }
+
+        if (uiState.settings.showWeatherCard) {
+            WeatherCard(
+                weather = uiState.weather,
+                layout = activeLayouts.getValue(DashboardCard.WEATHER),
+                isMoving = movingCard == DashboardCard.WEATHER,
+                isResizing = resizingCard == DashboardCard.WEATHER,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isWeatherMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.WEATHER)
+                    maximizedCard = if (maximize) DashboardCard.WEATHER else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.WEATHER) },
+                onStartMove = { startMove(DashboardCard.WEATHER) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.WEATHER, dx, dy) },
+                onEndMove = { endMove(DashboardCard.WEATHER) },
+                onStartResize = { startResize(DashboardCard.WEATHER) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.WEATHER, dx, dy) },
+                onEndResize = { endResize(DashboardCard.WEATHER) },
+                onResetLayout = { resetCard(DashboardCard.WEATHER) },
+                onRefreshWeather = onRefreshWeather,
+                onRemoveCard = { handleRemoveCard(DashboardCard.WEATHER) },
+                modifier = Modifier.zIndex(weatherZ)
             )
         }
 

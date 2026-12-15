@@ -10,6 +10,7 @@ import com.example.launcher.LocationRepository
 import com.example.launcher.LyricsRepository
 import com.example.launcher.MapTileRepository
 import com.example.launcher.OdometerDisplayMode
+import com.example.launcher.WeatherRepository
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
 import com.example.ui.NormalizedCardLayout
@@ -232,10 +233,12 @@ class ExampleRobolectricTest {
       showMapsCard = false,
       showOdometerCard = true,
       showEqualizerCard = false,
-      showClockCard = false
+      showClockCard = false,
+      showWeatherCard = false
     )
     assertEquals(listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER), customSettings.visibleCards())
     assertFalse(customSettings.isCardVisible(DashboardCard.MAPS))
+    assertFalse(customSettings.isCardVisible(DashboardCard.WEATHER))
 
     val subsetResolved = CardLayoutSolver.resolveAllNonOverlapping(
       layouts = CardLayoutSolver.DEFAULT_LAYOUTS,
@@ -258,5 +261,30 @@ class ExampleRobolectricTest {
       visibleCards = emptyList()
     )
     assertTrue(emptyResolved.isEmpty())
+  }
+
+  @Test
+  fun `weather repository parses open-meteo current json accurately`() {
+    val sampleJson = """
+      {
+        "latitude": 19.4326,
+        "current_units": {"temperature_2m": "°C"},
+        "current": {
+          "temperature_2m": 26.4,
+          "relative_humidity_2m": 38,
+          "weather_code": 2,
+          "wind_speed_10m": 14.5,
+          "is_day": 1
+        }
+      }
+    """.trimIndent()
+    val parsed = WeatherRepository.parseOpenMeteoJson(sampleJson, "Ciudad de México")
+    assertNotNull(parsed)
+    assertEquals(26, parsed!!.tempCelsius)
+    assertEquals(38, parsed.humidity)
+    assertEquals(14.5f, parsed.windSpeedKmh, 0.01f)
+    assertEquals("Parcialmente Nublado", parsed.condition)
+    assertFalse(parsed.isNight)
+    assertEquals("Ciudad de México", parsed.locationName)
   }
 }

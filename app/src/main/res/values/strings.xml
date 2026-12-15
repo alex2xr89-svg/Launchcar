@@ -165,6 +165,9 @@
     <string name="settings_card_equalizer_desc">Bandas de frecuencia, preajustes y refuerzo de graves</string>
     <string name="settings_card_clock_title">Reloj del sistema</string>
     <string name="settings_card_clock_desc">Tarjeta con la hora actual en grande y formato flexible</string>
+    <string name="settings_card_weather_title">Clima y temperatura</string>
+    <string name="settings_card_weather_desc">Condiciones meteorológicas, temperatura y humedad en tiempo real</string>
+    <string name="cd_refresh_weather">Actualizar clima</string>
     <string name="clock_card_title">Reloj</string>
     <string name="clock_resize_cd">Redimensionar reloj</string>
     <string name="clock_maximize_cd">Maximizar reloj</string>
