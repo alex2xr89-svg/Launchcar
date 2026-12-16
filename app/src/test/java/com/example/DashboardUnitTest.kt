@@ -318,4 +318,58 @@ class DashboardUnitTest {
         assertEquals(4, LyricsRepository.resolveSingleLineIndex(plainLines, isSynced = false, positionMs = 100_000L, durationMs = 100_000L))
         assertEquals(3, LyricsRepository.resolveSingleLineIndex(plainLines, isSynced = false, positionMs = 0L, durationMs = 0L, fallbackStepIndex = 3))
     }
+
+    @Test
+    fun `google maps api key guard and geocoding directions parsers work cleanly`() {
+        assertFalse(MapTileRepository.isGoogleMapsApiKeyConfigured(""))
+        assertFalse(MapTileRepository.isGoogleMapsApiKeyConfigured("MY_MAPS_API_KEY"))
+        assertFalse(MapTileRepository.isGoogleMapsApiKeyConfigured("YOUR_API_KEY_HERE"))
+        assertTrue(MapTileRepository.isGoogleMapsApiKeyConfigured("AIzaSyDemoKey1234567890"))
+
+        val geocodeJson = """
+            {
+              "results": [{
+                "formatted_address": "Zócalo, Centro Histórico, Ciudad de México, Mexico",
+                "geometry": {
+                  "bounds": {"northeast": {"lat": 19.44, "lng": -99.12}},
+                  "location": {"lat": 19.4326077, "lng": -99.133208}
+                }
+              }],
+              "status": "OK"
+            }
+        """.trimIndent()
+        val place = MapTileRepository.parseGoogleGeocodingJson(geocodeJson)
+        assertNotNull(place)
+        assertEquals("Zócalo", place!!.displayName)
+        assertEquals(19.4326077, place.latitude, 0.00001)
+        assertEquals(-99.133208, place.longitude, 0.00001)
+        assertNull(MapTileRepository.parseGoogleGeocodingJson("""{"status":"REQUEST_DENIED"}"""))
+
+        // Standard Google sample polyline "_p~iF~ps|U_ulLnnqC_mqNvxq`@" -> (38.5,-120.2), (40.7,-120.95), (43.252,-126.453)
+        val decoded = MapTileRepository.decodeGooglePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        assertEquals(3, decoded.size)
+        assertEquals(38.5, decoded[0].first, 0.001)
+        assertEquals(-120.2, decoded[0].second, 0.001)
+        assertEquals(43.252, decoded[2].first, 0.001)
+        assertEquals(-126.453, decoded[2].second, 0.001)
+
+        val directionsJson = """
+            {
+              "routes": [{
+                "legs": [{
+                  "distance": {"text": "4.8 km", "value": 4820},
+                  "duration": {"text": "9 min", "value": 540}
+                }],
+                "overview_polyline": {"points": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"}
+              }],
+              "status": "OK"
+            }
+        """.trimIndent()
+        val route = MapTileRepository.parseGoogleDirectionsJson(directionsJson)
+        assertNotNull(route)
+        assertEquals(3, route!!.points.size)
+        assertEquals(4820.0, route.distanceMeters, 0.1)
+        assertEquals(540.0, route.durationSeconds, 0.1)
+        assertNull(MapTileRepository.parseGoogleDirectionsJson("""{"routes":[],"status":"ZERO_RESULTS"}"""))
+    }
 }

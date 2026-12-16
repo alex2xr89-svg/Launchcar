@@ -44,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -228,9 +230,19 @@ fun LyricsPanel(
                                 .testTag("lyrics_scroll_list"),
                             contentAlignment = Alignment.Center
                         ) {
-                            val fontSp = minOf(maxWidth.value / 14.5f, maxHeight.value * 0.44f)
-                                .coerceIn(26f, 48f)
-                            val lineHeightSp = fontSp * 1.24f
+                            val density = LocalDensity.current
+                            val textMeasurer = rememberTextMeasurer()
+                            val horizontalPadPx = with(density) { 8.dp.roundToPx() }
+                            val verticalPadPx = with(density) { 6.dp.roundToPx() }
+                            val availableWidthPx =
+                                (constraints.maxWidth - horizontalPadPx * 2).coerceAtLeast(1)
+                            val availableHeightPx =
+                                (constraints.maxHeight - verticalPadPx * 2).coerceAtLeast(1)
+                            val baseStyle = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            )
+                            val maxSp = (maxHeight.value * 0.72f).coerceIn(18f, 84f)
+                            val minSp = 12f.coerceAtMost(maxSp)
 
                             AnimatedContent(
                                 targetState = currentText,
@@ -243,12 +255,58 @@ fun LyricsPanel(
                                 label = "single_line_lyric",
                                 modifier = Modifier.fillMaxWidth()
                             ) { lineText ->
+                                val (fittedFontSp, needsMarquee) = remember(
+                                    lineText,
+                                    availableWidthPx,
+                                    availableHeightPx,
+                                    maxSp,
+                                    minSp,
+                                    baseStyle
+                                ) {
+                                    if (lineText.isBlank()) {
+                                        maxSp to false
+                                    } else {
+                                        var low = minSp
+                                        var high = maxSp
+                                        var best = minSp
+                                        repeat(9) {
+                                            val mid = (low + high) * 0.5f
+                                            val measured = textMeasurer.measure(
+                                                text = lineText,
+                                                style = baseStyle.copy(
+                                                    fontSize = mid.sp,
+                                                    lineHeight = (mid * 1.15f).sp
+                                                ),
+                                                softWrap = false,
+                                                maxLines = 1
+                                            )
+                                            if (measured.size.width <= availableWidthPx &&
+                                                measured.size.height <= availableHeightPx
+                                            ) {
+                                                best = mid
+                                                low = mid
+                                            } else {
+                                                high = mid
+                                            }
+                                        }
+                                        val minMeasured = textMeasurer.measure(
+                                            text = lineText,
+                                            style = baseStyle.copy(
+                                                fontSize = minSp.sp,
+                                                lineHeight = (minSp * 1.15f).sp
+                                            ),
+                                            softWrap = false,
+                                            maxLines = 1
+                                        )
+                                        best to (minMeasured.size.width > availableWidthPx)
+                                    }
+                                }
+
                                 Text(
                                     text = lineText,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontSize = fontSp.sp,
-                                        lineHeight = lineHeightSp.sp,
-                                        fontWeight = FontWeight.Bold
+                                    style = baseStyle.copy(
+                                        fontSize = fittedFontSp.sp,
+                                        lineHeight = (fittedFontSp * 1.15f).sp
                                     ),
                                     color = if (isIntroPending) {
                                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
@@ -262,7 +320,13 @@ fun LyricsPanel(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 8.dp)
-                                        .basicMarquee(iterations = Int.MAX_VALUE)
+                                        .then(
+                                            if (needsMarquee) {
+                                                Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .testTag("lyrics_single_line")
                                 )
                             }

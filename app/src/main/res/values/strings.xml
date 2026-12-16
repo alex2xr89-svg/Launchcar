@@ -107,6 +107,7 @@
     <string name="lyrics_retry">Reintentar</string>
     <string name="lyrics_source_format">%1$s</string>
     <string name="maps_card_title">Mapas</string>
+    <string name="google_maps_card_title">Google Maps</string>
     <string name="maps_search_placeholder">Buscar destino…</string>
     <string name="maps_search_cd">Buscar destino en el mapa</string>
     <string name="maps_my_location_cd">Centrar en mi ubicación</string>
@@ -167,8 +168,8 @@
     <string name="settings_section_cards">Tarjetas del inicio</string>
     <string name="settings_card_player_title">Reproductor Bluetooth</string>
     <string name="settings_card_player_desc">Canción, carátula, tiempo y letra por Wi-Fi vía BT/Wi-Fi</string>
-    <string name="settings_card_maps_title">Mapas</string>
-    <string name="settings_card_maps_desc">Mapa interactivo sin API key con GPS del teléfono o local</string>
+    <string name="settings_card_maps_title">Google Maps</string>
+    <string name="settings_card_maps_desc">Google Maps con rutas, GPS del teléfono y respaldo sin clave</string>
     <string name="settings_card_odometer_title">Odómetro GPS</string>
     <string name="settings_card_odometer_desc">Velocímetro proporcional analógico o digital</string>
     <string name="settings_card_equalizer_title">Ecualizador de audio</string>

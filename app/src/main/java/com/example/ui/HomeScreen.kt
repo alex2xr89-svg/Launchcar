@@ -792,6 +792,7 @@ fun HomeScreen(
                 onGestureLockChanged = { locked -> isMapViewportGesturing = locked },
                 getCachedMapTile = getCachedMapTile,
                 loadMapTile = loadMapTile,
+                isOccluded = (maximizedCard != null && maximizedCard != DashboardCard.MAPS) || showMessagesOverlay,
                 isDropBlocked = movingCard == DashboardCard.MAPS && isMovingDropBlocked,
                 modifier = Modifier.zIndex(mapsZ)
             )
