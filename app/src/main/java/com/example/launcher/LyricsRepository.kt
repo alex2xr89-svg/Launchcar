@@ -343,5 +343,25 @@ class LyricsRepository {
             }
             return active
         }
+
+        fun resolveSingleLineIndex(
+            lines: List<LyricLine>,
+            isSynced: Boolean,
+            positionMs: Long,
+            durationMs: Long,
+            fallbackStepIndex: Int = 0
+        ): Int {
+            if (lines.isEmpty()) return -1
+            if (isSynced) {
+                val active = findActiveLineIndex(lines, positionMs)
+                return if (active >= 0) active else 0
+            }
+            if (durationMs > 0L) {
+                val clampedPos = positionMs.coerceIn(0L, durationMs)
+                val fraction = clampedPos.toFloat() / durationMs.toFloat()
+                return (fraction * (lines.size - 1)).toInt().coerceIn(0, lines.lastIndex)
+            }
+            return fallbackStepIndex.coerceIn(0, lines.lastIndex)
+        }
     }
 }

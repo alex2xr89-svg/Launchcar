@@ -39,6 +39,11 @@ data class CarMapsUiState(
     val isSearching: Boolean = false,
     val searchNotFound: Boolean = false,
     val isSatellite: Boolean = false,
+    val routePoints: List<Pair<Double, Double>> = emptyList(),
+    val routeDistanceMeters: Double? = null,
+    val routeDurationSeconds: Double? = null,
+    val isLoadingRoute: Boolean = false,
+    val routeFailed: Boolean = false,
     val refreshNonce: Int = 0
 ) {
     val embedUrl: String

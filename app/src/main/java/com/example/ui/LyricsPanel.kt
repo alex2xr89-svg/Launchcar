@@ -1,10 +1,20 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,9 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,8 +69,8 @@ fun LyricsPanel(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
-    var activeLineIndex by remember(lyricsState) { mutableIntStateOf(-1) }
+    var activeLineIndex by remember(lyricsState) { mutableIntStateOf(0) }
+    var fallbackStepIndex by remember(lyricsState) { mutableIntStateOf(0) }
 
     LaunchedEffect(
         isMaximized,
@@ -71,20 +78,30 @@ fun LyricsPanel(
         lyricsState,
         media.positionMs,
         media.lastPositionUpdateTimeMs,
-        media.playbackSpeed
+        media.playbackSpeed,
+        media.durationMs,
+        fallbackStepIndex
     ) {
-        if (isMaximized && lyricsState is LyricsUiState.Available && lyricsState.isSynced) {
+        if (isMaximized && lyricsState is LyricsUiState.Available && lyricsState.lines.isNotEmpty()) {
             while (isActive) {
                 val pos = media.currentEstimatedPositionMs()
-                val nextIndex = LyricsRepository.findActiveLineIndex(lyricsState.lines, pos)
-                if (nextIndex != activeLineIndex) {
+                val nextIndex = LyricsRepository.resolveSingleLineIndex(
+                    lines = lyricsState.lines,
+                    isSynced = lyricsState.isSynced,
+                    positionMs = pos,
+                    durationMs = media.durationMs,
+                    fallbackStepIndex = fallbackStepIndex
+                )
+                if (nextIndex >= 0 && nextIndex != activeLineIndex) {
                     activeLineIndex = nextIndex
-                    if (nextIndex >= 0) {
-                        listState.animateScrollToItem((nextIndex - 2).coerceAtLeast(0))
-                    }
                 }
                 if (!isPlaying) break
-                delay(400L)
+                if (!lyricsState.isSynced && media.durationMs <= 0L && lyricsState.lines.size > 1) {
+                    delay(4_000L)
+                    fallbackStepIndex = (fallbackStepIndex + 1) % lyricsState.lines.size
+                } else {
+                    delay(250L)
+                }
             }
         }
     }
@@ -141,21 +158,19 @@ fun LyricsPanel(
                 if (media.trackTitle != null) {
                     IconButton(
                         onClick = onRetry,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("lyrics_refresh_button")
+                        modifier = Modifier.testTag("lyrics_refresh_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.lyrics_retry),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Box(
                 modifier = Modifier
@@ -183,34 +198,72 @@ fun LyricsPanel(
                     }
 
                     is LyricsUiState.Available -> {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        val safeIndex = activeLineIndex.coerceIn(0, lyricsState.lines.lastIndex.coerceAtLeast(0))
+                        val currentText = lyricsState.lines.getOrNull(safeIndex)?.text.orEmpty()
+                        val isIntroPending = lyricsState.isSynced &&
+                            LyricsRepository.findActiveLineIndex(
+                                lyricsState.lines,
+                                media.currentEstimatedPositionMs()
+                            ) < 0
+                        val canTapAdvance = !lyricsState.isSynced &&
+                            media.durationMs <= 0L &&
+                            lyricsState.lines.size > 1
+
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("lyrics_scroll_list")
+                                .then(
+                                    if (canTapAdvance) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            fallbackStepIndex =
+                                                (fallbackStepIndex + 1) % lyricsState.lines.size
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .testTag("lyrics_scroll_list"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            itemsIndexed(lyricsState.lines) { index, line ->
-                                val isCurrent = lyricsState.isSynced && index == activeLineIndex
-                                val isPast = lyricsState.isSynced && activeLineIndex >= 0 && index < activeLineIndex
-                                val textColor = when {
-                                    isCurrent -> MaterialTheme.colorScheme.primary
-                                    !lyricsState.isSynced -> MaterialTheme.colorScheme.onSurface
-                                    isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                }
+                            val fontSp = minOf(maxWidth.value / 14.5f, maxHeight.value * 0.44f)
+                                .coerceIn(26f, 48f)
+                            val lineHeightSp = fontSp * 1.24f
+
+                            AnimatedContent(
+                                targetState = currentText,
+                                transitionSpec = {
+                                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 })
+                                        .togetherWith(
+                                            fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 4 }
+                                        )
+                                },
+                                label = "single_line_lyric",
+                                modifier = Modifier.fillMaxWidth()
+                            ) { lineText ->
                                 Text(
-                                    text = line.text,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontSize = if (isCurrent) 20.sp else 17.sp,
-                                        lineHeight = if (isCurrent) 27.sp else 24.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                                    text = lineText,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = fontSp.sp,
+                                        lineHeight = lineHeightSp.sp,
+                                        fontWeight = FontWeight.Bold
                                     ),
-                                    color = textColor,
+                                    color = if (isIntroPending) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("lyrics_line_$index")
+                                        .padding(horizontal = 8.dp)
+                                        .basicMarquee(iterations = Int.MAX_VALUE)
+                                        .testTag("lyrics_single_line")
                                 )
                             }
                         }

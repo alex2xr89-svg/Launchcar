@@ -77,6 +77,7 @@ fun ClockCard(
     onEndResize: () -> Unit,
     onResetLayout: () -> Unit,
     onRemoveCard: () -> Unit,
+    isDropBlocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -119,6 +120,7 @@ fun ClockCard(
     val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
 
     val activeBorderColor = when {
+        isMoving && isDropBlocked -> MaterialTheme.colorScheme.error
         isMoving -> MaterialTheme.colorScheme.secondary
         isResizing -> MaterialTheme.colorScheme.primary
         isNeonAccent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
@@ -265,22 +267,28 @@ fun ClockCard(
             // Transient drag / size badge
             if (isMoving || isResizing) {
                 Surface(
-                    color = if (isMoving) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.primary,
+                    color = when {
+                        isMoving && isDropBlocked -> MaterialTheme.colorScheme.error
+                        isMoving -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.primary
+                    },
                     shape = CircleShape,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 6.dp)
                 ) {
                     Text(
-                        text = if (isMoving) {
-                            stringResource(R.string.player_moving_badge)
-                        } else {
-                            "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
+                        text = when {
+                            isMoving && isDropBlocked -> stringResource(R.string.card_move_blocked_badge)
+                            isMoving -> stringResource(R.string.player_moving_badge)
+                            else -> "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isMoving) MaterialTheme.colorScheme.onSecondary
-                        else MaterialTheme.colorScheme.onPrimary,
+                        color = when {
+                            isMoving && isDropBlocked -> MaterialTheme.colorScheme.onError
+                            isMoving -> MaterialTheme.colorScheme.onSecondary
+                            else -> MaterialTheme.colorScheme.onPrimary
+                        },
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }

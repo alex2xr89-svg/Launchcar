@@ -90,6 +90,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var pendingOdometerMeters = 0.0
     private var lyricsFetchJob: Job? = null
     private var mapSearchJob: Job? = null
+    private var routeFetchJob: Job? = null
+    private var lastRouteOriginLat: Double? = null
+    private var lastRouteOriginLon: Double? = null
     private var lastRemoteGpsLat: Double? = null
     private var lastRemoteGpsLon: Double? = null
     private var lastRemoteGpsElapsedMs: Long = 0L
@@ -270,6 +273,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         gpsSource = sourceTag
                     )
                 }
+                maybeAutoRefreshActiveRoute(remote.latitude, remote.longitude)
             }
         }
 
@@ -690,7 +694,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun searchOnMaps(query: String) {
         val trimmed = query.trim()
         mapSearchJob?.cancel()
+        routeFetchJob?.cancel()
         if (trimmed.isEmpty()) {
+            lastRouteOriginLat = null
+            lastRouteOriginLon = null
             mapsStateFlow.update {
                 it.copy(
                     searchQuery = "",
@@ -699,6 +706,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     destinationLng = null,
                     isSearching = false,
                     searchNotFound = false,
+                    routePoints = emptyList(),
+                    routeDistanceMeters = null,
+                    routeDurationSeconds = null,
+                    isLoadingRoute = false,
+                    routeFailed = false,
                     refreshNonce = it.refreshNonce + 1
                 )
             }
@@ -709,7 +721,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 searchQuery = trimmed,
                 isSearching = true,
-                searchNotFound = false
+                searchNotFound = false,
+                routePoints = emptyList(),
+                routeDistanceMeters = null,
+                routeDurationSeconds = null,
+                isLoadingRoute = false,
+                routeFailed = false
             )
         }
 
@@ -730,6 +747,102 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         isSearching = false,
                         searchNotFound = true
                     )
+                }
+            }
+            if (found != null) {
+                val snap = mapsStateFlow.value
+                fetchDrivingRouteIfPossible(
+                    originLat = snap.latitude,
+                    originLon = snap.longitude,
+                    destLat = found.latitude,
+                    destLon = found.longitude
+                )
+            }
+        }
+    }
+
+    fun clearMapRoute() {
+        mapSearchJob?.cancel()
+        routeFetchJob?.cancel()
+        lastRouteOriginLat = null
+        lastRouteOriginLon = null
+        mapsStateFlow.update {
+            it.copy(
+                searchQuery = "",
+                destinationLabel = null,
+                destinationLat = null,
+                destinationLng = null,
+                isSearching = false,
+                searchNotFound = false,
+                routePoints = emptyList(),
+                routeDistanceMeters = null,
+                routeDurationSeconds = null,
+                isLoadingRoute = false,
+                routeFailed = false
+            )
+        }
+    }
+
+    private fun maybeAutoRefreshActiveRoute(originLat: Double, originLon: Double) {
+        val snap = mapsStateFlow.value
+        val destLat = snap.destinationLat ?: return
+        val destLon = snap.destinationLng ?: return
+        if (snap.isLoadingRoute) return
+        if (snap.routePoints.isEmpty() && !snap.routeFailed) {
+            fetchDrivingRouteIfPossible(originLat, originLon, destLat, destLon)
+            return
+        }
+        val prevLat = lastRouteOriginLat
+        val prevLon = lastRouteOriginLon
+        if (prevLat != null && prevLon != null) {
+            val outDist = FloatArray(1)
+            Location.distanceBetween(prevLat, prevLon, originLat, originLon, outDist)
+            if (outDist[0] >= 200f) {
+                fetchDrivingRouteIfPossible(originLat, originLon, destLat, destLon)
+            }
+        }
+    }
+
+    private fun fetchDrivingRouteIfPossible(
+        originLat: Double?,
+        originLon: Double?,
+        destLat: Double?,
+        destLon: Double?
+    ) {
+        if (originLat == null || originLon == null || destLat == null || destLon == null) return
+        routeFetchJob?.cancel()
+        lastRouteOriginLat = originLat
+        lastRouteOriginLon = originLon
+        mapsStateFlow.update {
+            it.copy(
+                isLoadingRoute = true,
+                routeFailed = false
+            )
+        }
+        routeFetchJob = viewModelScope.launch {
+            val result = mapTileRepository.fetchDrivingRoute(originLat, originLon, destLat, destLon)
+            mapsStateFlow.update { current ->
+                if (current.destinationLat == destLat && current.destinationLng == destLon) {
+                    if (result != null) {
+                        current.copy(
+                            routePoints = result.points,
+                            routeDistanceMeters = result.distanceMeters,
+                            routeDurationSeconds = result.durationSeconds,
+                            isLoadingRoute = false,
+                            routeFailed = false,
+                            refreshNonce = current.refreshNonce + 1
+                        )
+                    } else {
+                        current.copy(
+                            routePoints = emptyList(),
+                            routeDistanceMeters = null,
+                            routeDurationSeconds = null,
+                            isLoadingRoute = false,
+                            routeFailed = true
+                        )
+                    }
+                } else {
+                    current
                 }
             }
         }
@@ -753,17 +866,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             mapsStateFlow.update {
                 it.copy(
                     hasLocationPermission = true,
-                    searchQuery = "",
-                    destinationLabel = null,
-                    destinationLat = null,
-                    destinationLng = null,
-                    searchNotFound = false,
                     latitude = remoteGps.latitude,
                     longitude = remoteGps.longitude,
                     gpsSource = src,
                     refreshNonce = it.refreshNonce + 1
                 )
             }
+            maybeAutoRefreshActiveRoute(remoteGps.latitude, remoteGps.longitude)
             if (gpsMode == GpsSourceMode.PHONE_ONLY) return
         }
 
@@ -772,16 +881,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         mapsStateFlow.update {
             it.copy(
                 hasLocationPermission = permitted || remoteGps != null,
-                searchQuery = "",
-                destinationLabel = null,
-                destinationLat = null,
-                destinationLng = null,
-                searchNotFound = false,
                 latitude = lastKnown?.first ?: it.latitude,
                 longitude = lastKnown?.second ?: it.longitude,
                 gpsSource = if (lastKnown != null && it.gpsSource == GpsActiveSource.NONE) GpsActiveSource.CAR_LOCAL else it.gpsSource,
                 refreshNonce = it.refreshNonce + 1
             )
+        }
+        if (lastKnown != null) {
+            maybeAutoRefreshActiveRoute(lastKnown.first, lastKnown.second)
         }
         if (permitted && gpsMode != GpsSourceMode.PHONE_ONLY) {
             locationRepository.requestSingleLocationUpdate { lat, lng ->
@@ -794,6 +901,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             gpsSource = GpsActiveSource.CAR_LOCAL
                         )
                     }
+                    maybeAutoRefreshActiveRoute(lat, lng)
                 }
             }
         }
@@ -804,7 +912,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val targetLat = current.destinationLat ?: current.latitude
         val targetLng = current.destinationLng ?: current.longitude
         if (!locationRepository.openExternalNavigation(current.searchQuery, targetLat, targetLng)) {
-            statusMessageFlow.value = "Google Maps"
+            statusMessageFlow.value = "Mapas"
         }
     }
 
@@ -865,6 +973,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     gpsSource = GpsActiveSource.CAR_LOCAL
                 )
             }
+            maybeAutoRefreshActiveRoute(sample.latitude, sample.longitude)
         }
     }
 

@@ -55,12 +55,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.FilledIconButton
@@ -129,9 +127,7 @@ import kotlin.math.roundToInt
 fun HomeScreen(
     uiState: LauncherUiState,
     onMediaPrevious: () -> Unit,
-    onMediaRewind10: () -> Unit,
     onMediaPlayPause: () -> Unit,
-    onMediaForward10: () -> Unit,
     onMediaNext: () -> Unit,
     onVolumeDown: () -> Unit,
     onVolumeUp: () -> Unit,
@@ -144,6 +140,7 @@ fun HomeScreen(
     onSavePlayerLayout: (Float, Float, Float, Float) -> Unit,
     onResetPlayerLayout: () -> Unit,
     onSearchOnMaps: (String) -> Unit,
+    onClearMapRoute: () -> Unit,
     onToggleMapsLayer: () -> Unit,
     onRefreshMapsLocation: () -> Unit,
     onOpenExternalNavigation: () -> Unit,
@@ -203,6 +200,8 @@ fun HomeScreen(
     }
     var movingCard by remember { mutableStateOf<DashboardCard?>(null) }
     var resizingCard by remember { mutableStateOf<DashboardCard?>(null) }
+    var moveOriginLayouts by remember { mutableStateOf<Map<DashboardCard, NormalizedCardLayout>>(emptyMap()) }
+    var isMovingDropBlocked by remember { mutableStateOf(false) }
     var isMapViewportGesturing by remember { mutableStateOf(false) }
     var isEqualizerSliderGesturing by remember { mutableStateOf(false) }
 
@@ -460,7 +459,11 @@ fun HomeScreen(
             if (maximizedCard == card) {
                 maximizedCard = null
             }
+            if (movingCard != card) {
+                moveOriginLayouts = moveOriginLayouts + (card to activeLayouts.getValue(card))
+            }
             movingCard = card
+            isMovingDropBlocked = false
         }
 
         fun dragMove(card: DashboardCard, dx: Float, dy: Float) {
@@ -480,21 +483,67 @@ fun HomeScreen(
                     minHeightPx
                 )
             }
-            val next = CardLayoutSolver.moveWithoutOverlap(
+            val next = CardLayoutSolver.moveFreelyInBounds(
                 moving = current,
-                others = others,
                 dragDx = dx,
                 dragDy = dy,
                 availW = availWidthPx,
+                availH = availHeightPx
+            )
+            val canDropHere = CardLayoutSolver.findValidDropNear(
+                dropped = next,
+                others = others,
+                availW = availWidthPx,
                 availH = availHeightPx,
                 minGapPx = gapPx
-            )
+            ) != null
+            isMovingDropBlocked = !canDropHere
             activeLayouts = activeLayouts + (card to CardLayoutSolver.toNormalized(next, availWidthPx, availHeightPx, minWidthPx, minHeightPx))
         }
 
         fun endMove(card: DashboardCard) {
+            val current = CardLayoutSolver.toBoundsPx(
+                activeLayouts.getValue(card),
+                availWidthPx,
+                availHeightPx,
+                minWidthPx,
+                minHeightPx
+            )
+            val others = (visibleCards - card).map { otherCard ->
+                CardLayoutSolver.toBoundsPx(
+                    activeLayouts[otherCard] ?: CardLayoutSolver.DEFAULT_LAYOUTS.getValue(otherCard),
+                    availWidthPx,
+                    availHeightPx,
+                    minWidthPx,
+                    minHeightPx
+                )
+            }
+            val validDrop = CardLayoutSolver.findValidDropNear(
+                dropped = current,
+                others = others,
+                availW = availWidthPx,
+                availH = availHeightPx,
+                minGapPx = gapPx
+            )
+            if (validDrop != null) {
+                val finalLayout = CardLayoutSolver.toNormalized(
+                    validDrop,
+                    availWidthPx,
+                    availHeightPx,
+                    minWidthPx,
+                    minHeightPx
+                )
+                activeLayouts = activeLayouts + (card to finalLayout)
+                saveLayoutFor(card, finalLayout)
+            } else {
+                val originLayout = moveOriginLayouts[card]
+                if (originLayout != null) {
+                    activeLayouts = activeLayouts + (card to originLayout)
+                }
+            }
             movingCard = null
-            saveLayoutFor(card, activeLayouts.getValue(card))
+            isMovingDropBlocked = false
+            moveOriginLayouts = moveOriginLayouts - card
         }
 
         fun startResize(card: DashboardCard) {
@@ -593,6 +642,7 @@ fun HomeScreen(
         val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
 
         val activeBorderColor = when {
+            isPlayerMoving && isMovingDropBlocked -> MaterialTheme.colorScheme.error
             isPlayerMoving -> MaterialTheme.colorScheme.secondary
             isPlayerResizing -> MaterialTheme.colorScheme.primary
             uiState.settings.accentStyle.isNeon -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
@@ -672,6 +722,7 @@ fun HomeScreen(
                 onEndResize = { endResize(DashboardCard.CLOCK) },
                 onResetLayout = { resetCard(DashboardCard.CLOCK) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.CLOCK) },
+                isDropBlocked = movingCard == DashboardCard.CLOCK && isMovingDropBlocked,
                 modifier = Modifier.zIndex(clockZ)
             )
         }
@@ -702,6 +753,7 @@ fun HomeScreen(
                 onResetLayout = { resetCard(DashboardCard.WEATHER) },
                 onRefreshWeather = onRefreshWeather,
                 onRemoveCard = { handleRemoveCard(DashboardCard.WEATHER) },
+                isDropBlocked = movingCard == DashboardCard.WEATHER && isMovingDropBlocked,
                 modifier = Modifier.zIndex(weatherZ)
             )
         }
@@ -725,6 +777,7 @@ fun HomeScreen(
                 },
                 onBringToFront = { bringToFront(DashboardCard.MAPS) },
                 onSearchQuery = onSearchOnMaps,
+                onClearRoute = onClearMapRoute,
                 onToggleLayer = onToggleMapsLayer,
                 onRefreshLocation = onRefreshMapsLocation,
                 onOpenNavigation = onOpenExternalNavigation,
@@ -739,6 +792,7 @@ fun HomeScreen(
                 onGestureLockChanged = { locked -> isMapViewportGesturing = locked },
                 getCachedMapTile = getCachedMapTile,
                 loadMapTile = loadMapTile,
+                isDropBlocked = movingCard == DashboardCard.MAPS && isMovingDropBlocked,
                 modifier = Modifier.zIndex(mapsZ)
             )
         }
@@ -771,6 +825,7 @@ fun HomeScreen(
                 onEndResize = { endResize(DashboardCard.ODOMETER) },
                 onResetLayout = { resetCard(DashboardCard.ODOMETER) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.ODOMETER) },
+                isDropBlocked = movingCard == DashboardCard.ODOMETER && isMovingDropBlocked,
                 modifier = Modifier.zIndex(odometerZ)
             )
         }
@@ -807,6 +862,7 @@ fun HomeScreen(
                 onResetLayout = { resetCard(DashboardCard.EQUALIZER) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.EQUALIZER) },
                 onGestureLockChanged = { locked -> isEqualizerSliderGesturing = locked },
+                isDropBlocked = movingCard == DashboardCard.EQUALIZER && isMovingDropBlocked,
                 modifier = Modifier.zIndex(equalizerZ)
             )
         }
@@ -910,9 +966,7 @@ fun HomeScreen(
                             moveHandle = playerMoveHandle,
                             onToggleInlineLyrics = { maximizedCard = null },
                             onMediaPrevious = onMediaPrevious,
-                            onMediaRewind10 = onMediaRewind10,
                             onMediaPlayPause = onMediaPlayPause,
-                            onMediaForward10 = onMediaForward10,
                             onMediaNext = onMediaNext,
                             onVolumeDown = onVolumeDown,
                             onVolumeUp = onVolumeUp,
@@ -1019,9 +1073,7 @@ fun HomeScreen(
                                 }
                             },
                             onMediaPrevious = onMediaPrevious,
-                            onMediaRewind10 = onMediaRewind10,
                             onMediaPlayPause = onMediaPlayPause,
-                            onMediaForward10 = onMediaForward10,
                             onMediaNext = onMediaNext,
                             onVolumeDown = onVolumeDown,
                             onVolumeUp = onVolumeUp,
@@ -1055,9 +1107,13 @@ fun HomeScreen(
 
                 // Live Move, Resize, or Restore Maximized Pill
                 if (isPlayerMoving || isPlayerResizing) {
+                    val isPlayerBlocked = isPlayerMoving && isMovingDropBlocked
                     Surface(
-                        color = if (isPlayerMoving) MaterialTheme.colorScheme.secondary
-                        else MaterialTheme.colorScheme.primary,
+                        color = when {
+                            isPlayerBlocked -> MaterialTheme.colorScheme.error
+                            isPlayerMoving -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.primary
+                        },
                         shape = CircleShape,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -1072,19 +1128,23 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.OpenWith,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondary,
+                                    tint = if (isPlayerBlocked) MaterialTheme.colorScheme.onError
+                                    else MaterialTheme.colorScheme.onSecondary,
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
                             Text(
-                                text = if (isPlayerMoving) {
-                                    stringResource(R.string.player_moving_badge)
-                                } else {
-                                    "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
+                                text = when {
+                                    isPlayerBlocked -> stringResource(R.string.card_move_blocked_badge)
+                                    isPlayerMoving -> stringResource(R.string.player_moving_badge)
+                                    else -> "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isPlayerMoving) MaterialTheme.colorScheme.onSecondary
-                                else MaterialTheme.colorScheme.onPrimary
+                                color = when {
+                                    isPlayerBlocked -> MaterialTheme.colorScheme.onError
+                                    isPlayerMoving -> MaterialTheme.colorScheme.onSecondary
+                                    else -> MaterialTheme.colorScheme.onPrimary
+                                }
                             )
                         }
                     }
@@ -1230,9 +1290,7 @@ private fun PlayerControlsPane(
     moveHandle: @Composable () -> Unit,
     onToggleInlineLyrics: () -> Unit,
     onMediaPrevious: () -> Unit,
-    onMediaRewind10: () -> Unit,
     onMediaPlayPause: () -> Unit,
-    onMediaForward10: () -> Unit,
     onMediaNext: () -> Unit,
     onVolumeDown: () -> Unit,
     onVolumeUp: () -> Unit,
@@ -1551,9 +1609,10 @@ private fun PlayerControlsPane(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val sideBtnSize = (46f * scale).dp
-            val seekBtnSize = (42f * scale).dp
-            val playBtnSize = (56f * scale).dp
+            val sideBtnSize = (78f * scale).dp.coerceAtLeast(62.dp)
+            val playBtnSize = (84f * scale).dp.coerceAtLeast(64.dp)
+            val sideIconSize = (44f * scale).dp.coerceAtLeast(36.dp)
+            val playIconSize = (46f * scale).dp.coerceAtLeast(36.dp)
 
             FilledTonalIconButton(
                 onClick = onMediaPrevious,
@@ -1568,24 +1627,7 @@ private fun PlayerControlsPane(
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = stringResource(R.string.car_prev_cd),
-                    modifier = Modifier.size((25f * scale).dp)
-                )
-            }
-
-            FilledTonalIconButton(
-                onClick = onMediaRewind10,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier
-                    .size(seekBtnSize)
-                    .testTag("player_rewind_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Replay10,
-                    contentDescription = stringResource(R.string.car_rewind_cd),
-                    modifier = Modifier.size((22f * scale).dp)
+                    modifier = Modifier.size(sideIconSize)
                 )
             }
 
@@ -1602,24 +1644,7 @@ private fun PlayerControlsPane(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.car_play_pause_cd),
-                    modifier = Modifier.size((30f * scale).dp)
-                )
-            }
-
-            FilledTonalIconButton(
-                onClick = onMediaForward10,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier
-                    .size(seekBtnSize)
-                    .testTag("player_forward_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Forward10,
-                    contentDescription = stringResource(R.string.car_forward_cd),
-                    modifier = Modifier.size((22f * scale).dp)
+                    modifier = Modifier.size(playIconSize)
                 )
             }
 
@@ -1636,7 +1661,7 @@ private fun PlayerControlsPane(
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = stringResource(R.string.car_next_cd),
-                    modifier = Modifier.size((25f * scale).dp)
+                    modifier = Modifier.size(sideIconSize)
                 )
             }
         }

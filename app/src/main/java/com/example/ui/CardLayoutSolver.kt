@@ -175,6 +175,73 @@ object CardLayoutSolver {
         return best ?: moving
     }
 
+    fun moveFreelyInBounds(
+        moving: CardBoundsPx,
+        dragDx: Float,
+        dragDy: Float,
+        availW: Float,
+        availH: Float
+    ): CardBoundsPx {
+        val maxX = (availW - moving.width).coerceAtLeast(0f)
+        val maxY = (availH - moving.height).coerceAtLeast(0f)
+        return moving.copy(
+            left = (moving.left + dragDx).coerceIn(0f, maxX),
+            top = (moving.top + dragDy).coerceIn(0f, maxY)
+        )
+    }
+
+    fun findValidDropNear(
+        dropped: CardBoundsPx,
+        others: List<CardBoundsPx>,
+        availW: Float,
+        availH: Float,
+        minGapPx: Float,
+        snapTolerancePx: Float = minGapPx * 2.2f
+    ): CardBoundsPx? {
+        val maxX = (availW - dropped.width).coerceAtLeast(0f)
+        val maxY = (availH - dropped.height).coerceAtLeast(0f)
+        val clamped = dropped.copy(
+            left = dropped.left.coerceIn(0f, maxX),
+            top = dropped.top.coerceIn(0f, maxY)
+        )
+
+        if (others.none { overlaps(clamped, it, minGapPx) }) {
+            return clamped
+        }
+
+        if (snapTolerancePx <= 0f) return null
+
+        // Allow a small margin nudge if the card fits inside an adjacent free slot
+        val xCandidates = mutableListOf(clamped.left, 0f, maxX)
+        val yCandidates = mutableListOf(clamped.top, 0f, maxY)
+        for (other in others) {
+            xCandidates += (other.left - minGapPx - clamped.width).coerceIn(0f, maxX)
+            xCandidates += (other.right + minGapPx).coerceIn(0f, maxX)
+            yCandidates += (other.top - minGapPx - clamped.height).coerceIn(0f, maxY)
+            yCandidates += (other.bottom + minGapPx).coerceIn(0f, maxY)
+        }
+
+        var best: CardBoundsPx? = null
+        var bestDistSq = Float.MAX_VALUE
+        for (cx in xCandidates) {
+            if (abs(cx - clamped.left) > snapTolerancePx) continue
+            for (cy in yCandidates) {
+                if (abs(cy - clamped.top) > snapTolerancePx) continue
+                val candidate = clamped.copy(left = cx, top = cy)
+                if (others.none { overlaps(candidate, it, minGapPx) }) {
+                    val dx = cx - clamped.left
+                    val dy = cy - clamped.top
+                    val distSq = dx * dx + dy * dy
+                    if (distSq < bestDistSq) {
+                        bestDistSq = distSq
+                        best = candidate
+                    }
+                }
+            }
+        }
+        return best
+    }
+
     fun resizeWithoutOverlap(
         resizing: CardBoundsPx,
         others: List<CardBoundsPx>,

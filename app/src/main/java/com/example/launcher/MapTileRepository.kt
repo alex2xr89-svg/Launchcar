@@ -36,6 +36,12 @@ data class MapSearchResult(
     val longitude: Double
 )
 
+data class MapRouteResult(
+    val points: List<Pair<Double, Double>>,
+    val distanceMeters: Double,
+    val durationSeconds: Double
+)
+
 class MapTileRepository {
 
     // Bounded to 24 tiles in RGB_565 (~128 KB each => ~3 MB max vs ~110 MB previously)
@@ -65,42 +71,45 @@ class MapTileRepository {
 
         return try {
             withContext(Dispatchers.IO) {
-                val urlStr = buildTileUrl(style, zoom, x, y)
-                var connection: HttpURLConnection? = null
-                try {
-                    connection = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 5000
-                        readTimeout = 5000
-                        setRequestProperty("User-Agent", "VeloCarLauncher/1.0 (Android)")
-                        setRequestProperty("Accept", "image/png,image/jpeg,*/*")
-                    }
-                    if (connection.responseCode in 200..299) {
-                        val decodeOpts = BitmapFactory.Options().apply {
-                            inPreferredConfig = Bitmap.Config.RGB_565
-                            inMutable = false
-                        }
-                        connection.inputStream.use { stream ->
-                            val bitmap = BitmapFactory.decodeStream(stream, null, decodeOpts)
-                            if (bitmap != null) {
-                                val imageBitmap = bitmap.asImageBitmap()
-                                tileCache.put(key, imageBitmap)
-                                imageBitmap
-                            } else {
-                                null
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                } catch (_: Exception) {
+                val primaryUrl = buildTileUrl(style, zoom, x, y)
+                val fallbackUrl = buildFallbackTileUrl(style, zoom, x, y)
+                val bitmap = fetchDecodedTile(primaryUrl)
+                    ?: fallbackUrl?.let { fetchDecodedTile(it) }
+                if (bitmap != null) {
+                    val imageBitmap = bitmap.asImageBitmap()
+                    tileCache.put(key, imageBitmap)
+                    imageBitmap
+                } else {
                     null
-                } finally {
-                    connection?.disconnect()
                 }
             }
         } finally {
             inFlight.remove(key)
+        }
+    }
+
+    private fun fetchDecodedTile(urlStr: String): Bitmap? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("User-Agent", TILE_USER_AGENT)
+                setRequestProperty("Accept", "image/png,image/jpeg,*/*")
+            }
+            if (connection.responseCode !in 200..299) return null
+            val decodeOpts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.RGB_565
+                inMutable = false
+            }
+            connection.inputStream.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -117,7 +126,7 @@ class MapTileRepository {
                     requestMethod = "GET"
                     connectTimeout = 6000
                     readTimeout = 6000
-                    setRequestProperty("User-Agent", "VeloCarLauncher/1.0 (Android)")
+                    setRequestProperty("User-Agent", TILE_USER_AGENT)
                     setRequestProperty("Accept", "application/json")
                 }
                 if (connection.responseCode in 200..299) {
@@ -136,22 +145,73 @@ class MapTileRepository {
         }
     }
 
-    private fun cacheKey(style: MapTileStyle, zoom: Int, x: Int, y: Int): String =
-        "${style.key}/$zoom/$x/$y"
+    suspend fun fetchDrivingRoute(
+        startLat: Double,
+        startLon: Double,
+        endLat: Double,
+        endLon: Double
+    ): MapRouteResult? = withContext(Dispatchers.IO) {
+        val coords = String.format(
+            java.util.Locale.US,
+            "%.6f,%.6f;%.6f,%.6f",
+            startLon,
+            startLat,
+            endLon,
+            endLat
+        )
+        val urlStr = "https://router.project-osrm.org/route/v1/driving/$coords?overview=simplified&geometries=geojson"
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", TILE_USER_AGENT)
+                setRequestProperty("Accept", "application/json")
+            }
+            if (connection.responseCode in 200..299) {
+                val body = BufferedReader(InputStreamReader(connection.inputStream, StandardCharsets.UTF_8), 4096).use {
+                    it.readText()
+                }
+                parseOsrmRouteJson(body)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun cacheKey(style: MapTileStyle, zoom: Int, x: Int, y: Int): String {
+        // Dark and Light street modes share the same base OSM/Esri bitmap (night styling is applied via ColorFilter)
+        val group = if (style == MapTileStyle.SATELLITE) "sat" else "street"
+        return "$group/$zoom/$x/$y"
+    }
 
     companion object {
         const val MIN_LAT = -85.05112878
         const val MAX_LAT = 85.05112878
+        private const val TILE_USER_AGENT = "VeloCarLauncher/1.0 (Android; car-dashboard)"
+        private const val MAX_ROUTE_POINTS = 240
 
         fun buildTileUrl(style: MapTileStyle, zoom: Int, x: Int, y: Int): String {
-            val sub = arrayOf("a", "b", "c", "d")[((x + y) and 3)]
             return when (style) {
-                MapTileStyle.STREET_DARK ->
-                    "https://$sub.basemaps.cartocdn.com/dark_all/$zoom/$x/$y.png"
+                MapTileStyle.STREET_DARK,
                 MapTileStyle.STREET_LIGHT ->
-                    "https://$sub.basemaps.cartocdn.com/rastertiles/voyager/$zoom/$x/$y.png"
+                    "https://tile.openstreetmap.org/$zoom/$x/$y.png"
                 MapTileStyle.SATELLITE ->
                     "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$y/$x"
+            }
+        }
+
+        fun buildFallbackTileUrl(style: MapTileStyle, zoom: Int, x: Int, y: Int): String? {
+            return when (style) {
+                MapTileStyle.STREET_DARK,
+                MapTileStyle.STREET_LIGHT ->
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$zoom/$y/$x"
+                MapTileStyle.SATELLITE -> null
             }
         }
 
@@ -187,6 +247,85 @@ class MapTileRepository {
                     .ifEmpty { obj.optString("display_name").trim() }
                 MapSearchResult(displayName = name, latitude = lat, longitude = lon)
             }.getOrNull()
+        }
+
+        fun parseOsrmRouteJson(jsonBody: String): MapRouteResult? {
+            return runCatching {
+                val okCode = "\"code\"\\s*:\\s*\"Ok\"".toRegex().containsMatchIn(jsonBody)
+                if (!okCode) return null
+
+                val distance = "\"distance\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)".toRegex()
+                    .find(jsonBody)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: return null
+                val duration = "\"duration\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)".toRegex()
+                    .find(jsonBody)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: return null
+
+                val coordsHeader = "\"coordinates\"\\s*:\\s*\\[".toRegex().find(jsonBody) ?: return null
+                var i = coordsHeader.range.last + 1
+                val n = jsonBody.length
+                val rawPoints = ArrayList<Pair<Double, Double>>(64)
+
+                while (i < n) {
+                    val ch = jsonBody[i]
+                    if (ch == ']') break
+                    if (ch == '[') {
+                        val closeIdx = jsonBody.indexOf(']', i + 1)
+                        if (closeIdx == -1) break
+                        val inner = jsonBody.substring(i + 1, closeIdx)
+                        val commaIdx = inner.indexOf(',')
+                        if (commaIdx > 0) {
+                            val lon = inner.substring(0, commaIdx).trim().toDoubleOrNull()
+                            val lat = inner.substring(commaIdx + 1).trim().toDoubleOrNull()
+                            if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                                rawPoints.add(lat to lon)
+                            }
+                        }
+                        i = closeIdx + 1
+                    } else {
+                        i++
+                    }
+                }
+
+                val total = rawPoints.size
+                if (total < 2) return null
+                val points = if (total <= MAX_ROUTE_POINTS) {
+                    rawPoints
+                } else {
+                    val step = ((total - 1) / (MAX_ROUTE_POINTS - 1)).coerceAtLeast(1)
+                    val decimated = ArrayList<Pair<Double, Double>>(MAX_ROUTE_POINTS)
+                    var idx = 0
+                    while (idx < total) {
+                        decimated.add(rawPoints[idx])
+                        idx += step
+                    }
+                    if ((total - 1) % step != 0) {
+                        decimated.add(rawPoints.last())
+                    }
+                    decimated
+                }
+
+                MapRouteResult(
+                    points = points,
+                    distanceMeters = distance,
+                    durationSeconds = duration
+                )
+            }.getOrNull()
+        }
+
+        fun formatRouteSummary(distanceMeters: Double, durationSeconds: Double): String {
+            val distText = if (distanceMeters >= 1000.0) {
+                String.format(java.util.Locale.US, "%.1f km", distanceMeters / 1000.0)
+            } else {
+                "${distanceMeters.toInt().coerceAtLeast(10)} m"
+            }
+            val totalMin = (durationSeconds / 60.0).toInt().coerceAtLeast(1)
+            val timeText = if (totalMin >= 60) {
+                val h = totalMin / 60
+                val m = totalMin % 60
+                if (m == 0) "$h h" else "$h h $m min"
+            } else {
+                "$totalMin min"
+            }
+            return "$distText · $timeText"
         }
     }
 }

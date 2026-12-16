@@ -10,6 +10,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -52,6 +53,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,9 +68,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -96,6 +103,7 @@ import com.example.launcher.MapTileRepository
 import com.example.launcher.MapTileStyle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -116,6 +124,7 @@ fun GoogleMapsCard(
     onToggleMaximize: (Boolean) -> Unit,
     onBringToFront: () -> Unit,
     onSearchQuery: (String) -> Unit,
+    onClearRoute: () -> Unit,
     onToggleLayer: () -> Unit,
     onRefreshLocation: () -> Unit,
     onOpenNavigation: () -> Unit,
@@ -130,6 +139,7 @@ fun GoogleMapsCard(
     onGestureLockChanged: (Boolean) -> Unit,
     getCachedMapTile: (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
     loadMapTile: suspend (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
+    isDropBlocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -186,6 +196,7 @@ fun GoogleMapsCard(
     val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
 
     val activeBorderColor = when {
+        isMoving && isDropBlocked -> MaterialTheme.colorScheme.error
         isMoving -> MaterialTheme.colorScheme.secondary
         isResizing -> MaterialTheme.colorScheme.primary
         isNeonAccent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
@@ -565,6 +576,7 @@ fun GoogleMapsCard(
                     tileStyle = tileStyle,
                     isMaximized = isMaximized,
                     onBringToFront = onBringToFront,
+                    onClearRoute = onClearRoute,
                     getCachedMapTile = getCachedMapTile,
                     loadMapTile = loadMapTile,
                     onGestureLockChanged = onGestureLockChanged,
@@ -584,8 +596,11 @@ fun GoogleMapsCard(
             // Live Move / Resize / Restore badge
             if (isMoving || isResizing) {
                 Surface(
-                    color = if (isMoving) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.primary,
+                    color = when {
+                        isMoving && isDropBlocked -> MaterialTheme.colorScheme.error
+                        isMoving -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.primary
+                    },
                     shape = CircleShape,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -600,19 +615,23 @@ fun GoogleMapsCard(
                             Icon(
                                 imageVector = Icons.Rounded.OpenWith,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondary,
+                                tint = if (isDropBlocked) MaterialTheme.colorScheme.onError
+                                else MaterialTheme.colorScheme.onSecondary,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
                         Text(
-                            text = if (isMoving) {
-                                stringResource(R.string.player_moving_badge)
-                            } else {
-                                "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
+                            text = when {
+                                isMoving && isDropBlocked -> stringResource(R.string.card_move_blocked_badge)
+                                isMoving -> stringResource(R.string.player_moving_badge)
+                                else -> "${cardWidth.value.toInt()} × ${cardHeight.value.toInt()}"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isMoving) MaterialTheme.colorScheme.onSecondary
-                            else MaterialTheme.colorScheme.onPrimary
+                            color = when {
+                                isMoving && isDropBlocked -> MaterialTheme.colorScheme.onError
+                                isMoving -> MaterialTheme.colorScheme.onSecondary
+                                else -> MaterialTheme.colorScheme.onPrimary
+                            }
                         )
                     }
                 }
@@ -715,6 +734,7 @@ private fun NativeMapViewport(
     tileStyle: MapTileStyle,
     isMaximized: Boolean,
     onBringToFront: () -> Unit,
+    onClearRoute: () -> Unit,
     getCachedMapTile: (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
     loadMapTile: suspend (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
     onGestureLockChanged: (Boolean) -> Unit,
@@ -736,14 +756,43 @@ private fun NativeMapViewport(
     LaunchedEffect(
         mapsState.refreshNonce,
         mapsState.destinationLat,
-        mapsState.destinationLng
+        mapsState.destinationLng,
+        mapsState.routePoints.size
     ) {
-        val targetLat = mapsState.destinationLat ?: mapsState.latitude
-        val targetLon = mapsState.destinationLng ?: mapsState.longitude
-        if (targetLat != null && targetLon != null) {
-            centerLat = targetLat
-            centerLon = targetLon
-            zoom = if (mapsState.destinationLat != null) 14 else 15
+        val route = mapsState.routePoints
+        if (route.size >= 2) {
+            var minLat = Double.POSITIVE_INFINITY
+            var maxLat = Double.NEGATIVE_INFINITY
+            var minLon = Double.POSITIVE_INFINITY
+            var maxLon = Double.NEGATIVE_INFINITY
+            for ((lat, lon) in route) {
+                if (lat < minLat) minLat = lat
+                if (lat > maxLat) maxLat = lat
+                if (lon < minLon) minLon = lon
+                if (lon > maxLon) maxLon = lon
+            }
+            centerLat = (minLat + maxLat) / 2.0
+            centerLon = (minLon + maxLon) / 2.0
+            val spanDeg = maxOf(abs(maxLat - minLat), abs(maxLon - minLon))
+            zoom = when {
+                spanDeg < 0.012 -> 15
+                spanDeg < 0.03 -> 14
+                spanDeg < 0.07 -> 13
+                spanDeg < 0.16 -> 12
+                spanDeg < 0.35 -> 11
+                spanDeg < 0.8 -> 10
+                spanDeg < 2.0 -> 9
+                spanDeg < 5.0 -> 7
+                else -> 5
+            }
+        } else {
+            val targetLat = mapsState.destinationLat ?: mapsState.latitude
+            val targetLon = mapsState.destinationLng ?: mapsState.longitude
+            if (targetLat != null && targetLon != null) {
+                centerLat = targetLat
+                centerLon = targetLon
+                zoom = if (mapsState.destinationLat != null) 14 else 15
+            }
         }
     }
 
@@ -811,6 +860,27 @@ private fun NativeMapViewport(
 
         // Read tileRevision inside Canvas so newly decoded tiles redraw immediately
         val currentRevision = tileRevision
+        val tileColorFilter = remember(tileStyle) {
+            if (tileStyle == MapTileStyle.STREET_DARK) {
+                // Night-driving OLED palette: preserves water/park/highway hues while inverting bright roads to dark slate
+                val s = 0.85f
+                val wR = 0.213f
+                val wG = 0.715f
+                val wB = 0.072f
+                ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            s * (1f - 2f * wR), s * (-2f * wG), s * (-2f * wB), 0f, 235f,
+                            s * (-2f * wR), s * (1f - 2f * wG), s * (-2f * wB), 0f, 235f,
+                            s * (-2f * wR), s * (-2f * wG), s * (1f - 2f * wB), 0f, 235f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+            } else {
+                null
+            }
+        }
 
         Canvas(
             modifier = Modifier
@@ -857,7 +927,8 @@ private fun NativeMapViewport(
                         drawImage(
                             image = tileBmp,
                             dstOffset = IntOffset(screenX, screenY),
-                            dstSize = IntSize(tileSizeInt + 1, tileSizeInt + 1)
+                            dstSize = IntSize(tileSizeInt + 1, tileSizeInt + 1),
+                            colorFilter = tileColorFilter
                         )
                     } else {
                         drawRect(
@@ -867,6 +938,47 @@ private fun NativeMapViewport(
                         )
                     }
                 }
+            }
+
+            // Active driving route polyline
+            val routePoints = mapsState.routePoints
+            if (routePoints.size >= 2) {
+                val routePath = Path()
+                for (index in routePoints.indices) {
+                    val (rLat, rLon) = routePoints[index]
+                    val (rTx, rTy) = MapTileRepository.latLonToTile(rLat, rLon, zoom)
+                    val rx = (rTx * tilePx - topLeftWorldX).toFloat()
+                    val ry = (rTy * tilePx - topLeftWorldY).toFloat()
+                    if (index == 0) {
+                        routePath.moveTo(rx, ry)
+                    } else {
+                        routePath.lineTo(rx, ry)
+                    }
+                }
+                val outerRouteColor = Color(0xFF0A243D).copy(alpha = 0.85f)
+                val innerRouteColor = if (tileStyle == MapTileStyle.STREET_LIGHT) {
+                    Color(0xFF0284C7)
+                } else {
+                    Color(0xFF38BDF8)
+                }
+                drawPath(
+                    path = routePath,
+                    color = outerRouteColor,
+                    style = Stroke(
+                        width = 9.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+                drawPath(
+                    path = routePath,
+                    color = innerRouteColor,
+                    style = Stroke(
+                        width = 5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
             }
 
             // Vehicle GPS marker
@@ -922,7 +1034,7 @@ private fun NativeMapViewport(
             }
         }
 
-        if (isLoadingTiles || mapsState.isSearching) {
+        if (isLoadingTiles || mapsState.isSearching || mapsState.isLoadingRoute) {
             LinearProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -933,35 +1045,91 @@ private fun NativeMapViewport(
             )
         }
 
-        // Destination pill overlay
+        // Destination + Route summary pill overlay
         val destName = mapsState.destinationLabel
         if (destName != null) {
+            val routeSummary = remember(
+                mapsState.routeDistanceMeters,
+                mapsState.routeDurationSeconds
+            ) {
+                val d = mapsState.routeDistanceMeters
+                val t = mapsState.routeDurationSeconds
+                if (d != null && t != null) MapTileRepository.formatRouteSummary(d, t) else null
+            }
+            val subStatus = when {
+                routeSummary != null -> routeSummary
+                mapsState.isLoadingRoute -> stringResource(R.string.maps_route_loading)
+                mapsState.latitude == null || mapsState.longitude == null ->
+                    stringResource(R.string.maps_route_hint_no_gps)
+                mapsState.routeFailed -> stringResource(R.string.maps_route_unavailable)
+                else -> null
+            }
+
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (routeSummary != null) Color(0xFF38BDF8) else MaterialTheme.colorScheme.secondary
+                ),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp)
+                    .testTag("maps_route_summary_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Place,
+                        imageVector = if (routeSummary != null) Icons.Rounded.Directions else Icons.Rounded.Place,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(14.dp)
+                        tint = if (routeSummary != null) Color(0xFF38BDF8) else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(15.dp)
                     )
-                    Text(
-                        text = destName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                        Text(
+                            text = destName,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (subStatus != null) {
+                            Text(
+                                text = subStatus,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (mapsState.routeFailed) {
+                                    MaterialTheme.colorScheme.error
+                                } else if (routeSummary != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    val clearRouteDesc = stringResource(R.string.maps_clear_route_cd)
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onClearRoute)
+                            .semantics { contentDescription = clearRouteDesc }
+                            .testTag("maps_clear_route_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = clearRouteDesc,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }

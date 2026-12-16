@@ -9,6 +9,10 @@ import com.example.launcher.EqualizerPreset
 import com.example.launcher.GpsSourceMode
 import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LocationRepository
+import com.example.launcher.LyricLine
+import com.example.launcher.LyricsRepository
+import com.example.launcher.MapTileRepository
+import com.example.launcher.MapTileStyle
 import com.example.launcher.OdometerDisplayMode
 import com.example.launcher.VeloLinkPacket
 import com.example.launcher.VeloLinkProtocol
@@ -221,5 +225,97 @@ class DashboardUnitTest {
         assertEquals(CompanionDeviceRole.CAR_RECEIVER, CompanionDeviceRole.fromKey("unknown"))
         assertEquals(GpsSourceMode.PHONE_ONLY, GpsSourceMode.fromKey("phone_only"))
         assertEquals(GpsSourceMode.PHONE_PRIORITY, GpsSourceMode.fromKey(null))
+    }
+
+    @Test
+    fun `map tile urls use keyless openstreetmap and arcgis providers`() {
+        val darkUrl = MapTileRepository.buildTileUrl(MapTileStyle.STREET_DARK, 14, 3678, 7291)
+        val lightUrl = MapTileRepository.buildTileUrl(MapTileStyle.STREET_LIGHT, 14, 3678, 7291)
+        val satUrl = MapTileRepository.buildTileUrl(MapTileStyle.SATELLITE, 14, 3678, 7291)
+        val fallbackUrl = MapTileRepository.buildFallbackTileUrl(MapTileStyle.STREET_DARK, 14, 3678, 7291)
+
+        assertTrue(darkUrl.contains("tile.openstreetmap.org"))
+        assertTrue(lightUrl.contains("tile.openstreetmap.org"))
+        assertTrue(satUrl.contains("arcgisonline.com"))
+        assertNotNull(fallbackUrl)
+        assertTrue(fallbackUrl!!.contains("arcgisonline.com"))
+        assertFalse(darkUrl.contains("cartocdn"))
+        assertFalse(lightUrl.contains("cartocdn"))
+    }
+
+    @Test
+    fun `osrm route json parser extracts points distance and duration cleanly`() {
+        val sampleOsrm = """
+            {"code":"Ok","routes":[{"legs":[{"steps":[],"summary":"","duration":523.4,"distance":4561.6}],"duration":523.4,"distance":4561.6,"geometry":{"coordinates":[[-99.133292,19.432001],[-99.140712,19.436113],[-99.167700,19.427000]],"type":"LineString"}}]}
+        """.trimIndent()
+        val parsed = MapTileRepository.parseOsrmRouteJson(sampleOsrm)
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.points.size)
+        assertEquals(19.432001, parsed.points[0].first, 0.00001)
+        assertEquals(-99.133292, parsed.points[0].second, 0.00001)
+        assertEquals(19.427000, parsed.points[2].first, 0.00001)
+        assertEquals(4561.6, parsed.distanceMeters, 0.1)
+        assertEquals(523.4, parsed.durationSeconds, 0.1)
+
+        assertEquals("4.6 km · 8 min", MapTileRepository.formatRouteSummary(4561.6, 523.4))
+        assertEquals("650 m · 2 min", MapTileRepository.formatRouteSummary(650.0, 125.0))
+        assertEquals("85.2 km · 1 h 15 min", MapTileRepository.formatRouteSummary(85_200.0, 4500.0))
+
+        assertNull(MapTileRepository.parseOsrmRouteJson("""{"code":"NoRoute","routes":[]}"""))
+    }
+
+    @Test
+    fun `card drag moves freely across cards and only accepts drop in free space`() {
+        val availW = 1000f
+        val availH = 500f
+        val minW = 220f
+        val minH = 140f
+        val gap = 12f
+
+        val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
+        val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
+        val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
+        val weather = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_WEATHER, availW, availH, minW, minH)
+        // Notice top-right (MAPS slot) is free!
+        val others = listOf(odo, eq, weather)
+
+        // Dragging right by 350px crosses over the odometer (which starts around x=340)
+        val overOdo = CardLayoutSolver.moveFreelyInBounds(player, dragDx = 350f, dragDy = 0f, availW = availW, availH = availH)
+        assertEquals(350f, overOdo.left, 0.5f)
+        // Dropping directly on top of the odometer is blocked -> null (caller reverts to origin)
+        assertNull(CardLayoutSolver.findValidDropNear(overOdo, others, availW, availH, gap))
+
+        // Continuing across into the empty top-right slot succeeds and stays there
+        val intoEmptyTopRight = CardLayoutSolver.moveFreelyInBounds(overOdo, dragDx = 330f, dragDy = 0f, availW = availW, availH = availH)
+        val validDrop = CardLayoutSolver.findValidDropNear(intoEmptyTopRight, others, availW, availH, gap)
+        assertNotNull(validDrop)
+        assertTrue(validDrop!!.left >= 670f)
+    }
+
+    @Test
+    fun `lyrics single line resolver selects active line for synced and plain tracks`() {
+        assertEquals(-1, LyricsRepository.resolveSingleLineIndex(emptyList(), isSynced = true, positionMs = 0L, durationMs = 10_000L))
+
+        val syncedLines = listOf(
+            LyricLine(timestampMs = 5_000L, text = "Primera linea"),
+            LyricLine(timestampMs = 12_000L, text = "Segunda linea"),
+            LyricLine(timestampMs = 20_000L, text = "Tercera linea")
+        )
+        // Before first timestamp, fallback cleanly to line 0
+        assertEquals(0, LyricsRepository.resolveSingleLineIndex(syncedLines, isSynced = true, positionMs = 1_000L, durationMs = 30_000L))
+        assertEquals(1, LyricsRepository.resolveSingleLineIndex(syncedLines, isSynced = true, positionMs = 13_000L, durationMs = 30_000L))
+        assertEquals(2, LyricsRepository.resolveSingleLineIndex(syncedLines, isSynced = true, positionMs = 25_000L, durationMs = 30_000L))
+
+        val plainLines = listOf(
+            LyricLine(null, "A"),
+            LyricLine(null, "B"),
+            LyricLine(null, "C"),
+            LyricLine(null, "D"),
+            LyricLine(null, "E")
+        )
+        assertEquals(0, LyricsRepository.resolveSingleLineIndex(plainLines, isSynced = false, positionMs = 0L, durationMs = 100_000L))
+        assertEquals(2, LyricsRepository.resolveSingleLineIndex(plainLines, isSynced = false, positionMs = 50_000L, durationMs = 100_000L))
+        assertEquals(4, LyricsRepository.resolveSingleLineIndex(plainLines, isSynced = false, positionMs = 100_000L, durationMs = 100_000L))
+        assertEquals(3, LyricsRepository.resolveSingleLineIndex(plainLines, isSynced = false, positionMs = 0L, durationMs = 0L, fallbackStepIndex = 3))
     }
 }

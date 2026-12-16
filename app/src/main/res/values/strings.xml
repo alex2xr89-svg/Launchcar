@@ -95,6 +95,7 @@
     <string name="car_forward_cd">Adelantar 10 segundos</string>
     <string name="player_resize_cd">Redimensionar reproductor</string>
     <string name="player_moving_badge">Moviendo</string>
+    <string name="card_move_blocked_badge">Sin espacio</string>
     <string name="player_restore_size">Restaurar</string>
     <string name="card_move_cd">Mover tarjeta</string>
     <string name="lyrics_panel_title">Letra por Wi-Fi</string>
@@ -105,12 +106,12 @@
     <string name="lyrics_error">Sin conexión Wi-Fi para buscar la letra.</string>
     <string name="lyrics_retry">Reintentar</string>
     <string name="lyrics_source_format">%1$s</string>
-    <string name="maps_card_title">Google Maps</string>
+    <string name="maps_card_title">Mapas</string>
     <string name="maps_search_placeholder">Buscar destino…</string>
-    <string name="maps_search_cd">Buscar en Google Maps</string>
+    <string name="maps_search_cd">Buscar destino en el mapa</string>
     <string name="maps_my_location_cd">Centrar en mi ubicación</string>
     <string name="maps_layer_toggle_cd">Cambiar vista mapa o satélite</string>
-    <string name="maps_navigate_cd">Abrir navegación en Google Maps</string>
+    <string name="maps_navigate_cd">Abrir navegación externa</string>
     <string name="maps_maximize_cd">Maximizar mapa</string>
     <string name="maps_resize_cd">Redimensionar mapa</string>
     <string name="maps_gps_active">GPS local activo</string>
@@ -123,6 +124,10 @@
     <string name="maps_zoom_out_cd">Alejar mapa</string>
     <string name="maps_searching">Buscando destino…</string>
     <string name="maps_not_found">No se encontró ese destino</string>
+    <string name="maps_route_loading">Calculando ruta…</string>
+    <string name="maps_route_unavailable">Sin ruta vehicular</string>
+    <string name="maps_clear_route_cd">Quitar ruta</string>
+    <string name="maps_route_hint_no_gps">Sin GPS para trazar ruta</string>
     <string name="odometer_card_title">Odómetro GPS</string>
     <string name="odometer_unit_kmh">km/h</string>
     <string name="odometer_unit_km">km</string>
@@ -162,8 +167,8 @@
     <string name="settings_section_cards">Tarjetas del inicio</string>
     <string name="settings_card_player_title">Reproductor Bluetooth</string>
     <string name="settings_card_player_desc">Canción, carátula, tiempo y letra por Wi-Fi vía BT/Wi-Fi</string>
-    <string name="settings_card_maps_title">Google Maps</string>
-    <string name="settings_card_maps_desc">Mapa interactivo con señal GPS del teléfono o local</string>
+    <string name="settings_card_maps_title">Mapas</string>
+    <string name="settings_card_maps_desc">Mapa interactivo sin API key con GPS del teléfono o local</string>
     <string name="settings_card_odometer_title">Odómetro GPS</string>
     <string name="settings_card_odometer_desc">Velocímetro proporcional analógico o digital</string>
     <string name="settings_card_equalizer_title">Ecualizador de audio</string>

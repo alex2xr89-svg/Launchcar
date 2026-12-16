@@ -209,9 +209,7 @@ private fun VeloLauncherRoot(
                         HomeScreen(
                             uiState = uiState,
                             onMediaPrevious = { viewModel.dispatchMediaPrevious() },
-                            onMediaRewind10 = { viewModel.mediaRewind10() },
                             onMediaPlayPause = { viewModel.dispatchMediaPlayPause() },
-                            onMediaForward10 = { viewModel.mediaForward10() },
                             onMediaNext = { viewModel.dispatchMediaNext() },
                             onVolumeDown = { viewModel.volumeDown() },
                             onVolumeUp = { viewModel.volumeUp() },
@@ -224,6 +222,7 @@ private fun VeloLauncherRoot(
                             onSavePlayerLayout = viewModel::savePlayerCardLayout,
                             onResetPlayerLayout = viewModel::resetPlayerCardLayout,
                             onSearchOnMaps = viewModel::searchOnMaps,
+                            onClearMapRoute = viewModel::clearMapRoute,
                             onToggleMapsLayer = viewModel::toggleMapsLayer,
                             onRefreshMapsLocation = {
                                 viewModel.refreshMapsLocation()
