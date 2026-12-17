@@ -6,9 +6,12 @@ enum class DashboardCard {
     PLAYER,
     MAPS,
     ODOMETER,
+    NOTIFICATIONS,
+    PHONE_BATTERY,
     EQUALIZER,
     CLOCK,
-    WEATHER
+    WEATHER,
+    PHOTOS
 }
 
 data class NormalizedCardLayout(
@@ -34,20 +37,26 @@ object CardLayoutSolver {
 
     private const val EPS = 0.5f
 
-    val DEFAULT_PLAYER = NormalizedCardLayout(0.32f, 0.48f, 0.0f, 0.0f)
-    val DEFAULT_ODOMETER = NormalizedCardLayout(0.32f, 0.48f, 0.5f, 0.0f)
-    val DEFAULT_MAPS = NormalizedCardLayout(0.32f, 0.48f, 1.0f, 0.0f)
-    val DEFAULT_EQUALIZER = NormalizedCardLayout(0.32f, 0.48f, 0.0f, 1.0f)
-    val DEFAULT_WEATHER = NormalizedCardLayout(0.32f, 0.48f, 0.5f, 1.0f)
-    val DEFAULT_CLOCK = NormalizedCardLayout(0.32f, 0.48f, 1.0f, 1.0f)
+    val DEFAULT_PLAYER = NormalizedCardLayout(0.31f, 0.31f, 0.0f, 0.0f)
+    val DEFAULT_ODOMETER = NormalizedCardLayout(0.31f, 0.31f, 0.5f, 0.0f)
+    val DEFAULT_MAPS = NormalizedCardLayout(0.31f, 0.31f, 1.0f, 0.0f)
+    val DEFAULT_NOTIFICATIONS = NormalizedCardLayout(0.31f, 0.31f, 0.0f, 0.5f)
+    val DEFAULT_PHONE_BATTERY = NormalizedCardLayout(0.31f, 0.31f, 0.5f, 0.5f)
+    val DEFAULT_EQUALIZER = NormalizedCardLayout(0.31f, 0.31f, 1.0f, 0.5f)
+    val DEFAULT_WEATHER = NormalizedCardLayout(0.31f, 0.31f, 0.0f, 1.0f)
+    val DEFAULT_CLOCK = NormalizedCardLayout(0.31f, 0.31f, 0.5f, 1.0f)
+    val DEFAULT_PHOTOS = NormalizedCardLayout(0.31f, 0.31f, 1.0f, 1.0f)
 
     val DEFAULT_LAYOUTS: Map<DashboardCard, NormalizedCardLayout> = mapOf(
         DashboardCard.PLAYER to DEFAULT_PLAYER,
         DashboardCard.ODOMETER to DEFAULT_ODOMETER,
         DashboardCard.MAPS to DEFAULT_MAPS,
+        DashboardCard.NOTIFICATIONS to DEFAULT_NOTIFICATIONS,
+        DashboardCard.PHONE_BATTERY to DEFAULT_PHONE_BATTERY,
         DashboardCard.EQUALIZER to DEFAULT_EQUALIZER,
         DashboardCard.WEATHER to DEFAULT_WEATHER,
-        DashboardCard.CLOCK to DEFAULT_CLOCK
+        DashboardCard.CLOCK to DEFAULT_CLOCK,
+        DashboardCard.PHOTOS to DEFAULT_PHOTOS
     )
 
     fun toBoundsPx(
@@ -79,8 +88,8 @@ object CardLayoutSolver {
     ): NormalizedCardLayout {
         val safeAvailW = availW.coerceAtLeast(1f)
         val safeAvailH = availH.coerceAtLeast(1f)
-        val minWFrac = (minW / safeAvailW).coerceIn(0.20f, 1f)
-        val minHFrac = (minH / safeAvailH).coerceIn(0.20f, 1f)
+        val minWFrac = (minW / safeAvailW).coerceIn(0.18f, 1f)
+        val minHFrac = (minH / safeAvailH).coerceIn(0.18f, 1f)
         val wFrac = (bounds.width / safeAvailW).coerceIn(minWFrac, 1f)
         val hFrac = (bounds.height / safeAvailH).coerceIn(minHFrac, 1f)
         val clampedW = safeAvailW * wFrac
@@ -351,7 +360,7 @@ object CardLayoutSolver {
 
         if (!hasAnyOverlap(currentBounds.values, minGapPx)) {
             return orderedCards.associateWith { card ->
-                toNormalized(currentBounds.getValue(card), availW, availH, minW, minH)
+                layouts[card] ?: DEFAULT_LAYOUTS.getValue(card)
             }
         }
 

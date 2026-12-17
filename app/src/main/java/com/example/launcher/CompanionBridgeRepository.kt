@@ -96,6 +96,17 @@ data class RemoteGpsSnapshot(
     val viaWifi: Boolean
 )
 
+data class RemoteBatterySnapshot(
+    val percent: Int,
+    val isCharging: Boolean,
+    val pluggedSource: String,
+    val temperatureC: Float,
+    val receivedElapsedMs: Long,
+    val updatedAtMs: Long,
+    val viaWifi: Boolean,
+    val viaBluetooth: Boolean
+)
+
 data class CompanionBridgeUiState(
     val role: CompanionDeviceRole = CompanionDeviceRole.CAR_RECEIVER,
     val hasBluetoothPermission: Boolean = false,
@@ -141,6 +152,9 @@ class CompanionBridgeRepository(private val context: Context) {
     private val _remoteGps = MutableStateFlow<RemoteGpsSnapshot?>(null)
     val remoteGps: StateFlow<RemoteGpsSnapshot?> = _remoteGps.asStateFlow()
 
+    private val _remoteBattery = MutableStateFlow<RemoteBatterySnapshot?>(null)
+    val remoteBattery: StateFlow<RemoteBatterySnapshot?> = _remoteBattery.asStateFlow()
+
     private val _incomingCommands = MutableSharedFlow<VeloLinkPacket.RemoteCommand>(extraBufferCapacity = 8)
     val incomingCommands: SharedFlow<VeloLinkPacket.RemoteCommand> = _incomingCommands.asSharedFlow()
 
@@ -167,10 +181,13 @@ class CompanionBridgeRepository(private val context: Context) {
     )
 
     private val activeWriters = CopyOnWriteArrayList<ActiveTransportWriter>()
+    private val pendingNotifications = ArrayDeque<CarChatNotification>()
     private var lastReceivedArtTrackKey: String = ""
     private var lastReceivedArtBitmap: ImageBitmap? = null
     private var lastSentArtTrackKey: String = ""
     private var lastSentGpsTimeMs: Long = 0L
+    private var lastSentBatteryTimeMs: Long = 0L
+    private var cachedLocalBatteryPacket: VeloLinkPacket.BatteryUpdate? = null
 
     fun hasBluetoothPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -247,6 +264,7 @@ class CompanionBridgeRepository(private val context: Context) {
             CompanionDeviceRole.OFF -> {
                 _remoteMedia.value = null
                 _remoteGps.value = null
+                _remoteBattery.value = null
                 lastReceivedArtBitmap = null
                 lastReceivedArtTrackKey = ""
             }
@@ -402,6 +420,12 @@ class CompanionBridgeRepository(private val context: Context) {
         val entry = ActiveTransportWriter(isWifi, peerName, writer, closeable)
         activeWriters.add(entry)
         updateConnectionFlags()
+        if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+            flushQueuedAndRecentNotifications()
+            cachedLocalBatteryPacket?.let { latestBat ->
+                sendBatteryPacket(latestBat.copy(timestampMs = System.currentTimeMillis()), force = true)
+            }
+        }
         try {
             while (true) {
                 val line = input.readLine() ?: break
@@ -487,6 +511,21 @@ class CompanionBridgeRepository(private val context: Context) {
             is VeloLinkPacket.RemoteCommand -> {
                 _incomingCommands.tryEmit(packet)
             }
+
+            is VeloLinkPacket.BatteryUpdate -> {
+                val hasWifi = activeWriters.any { it.isWifi } || viaWifi
+                val hasBt = activeWriters.any { !it.isWifi } || !viaWifi
+                _remoteBattery.value = RemoteBatterySnapshot(
+                    percent = packet.percent,
+                    isCharging = packet.isCharging,
+                    pluggedSource = packet.pluggedSource,
+                    temperatureC = packet.temperatureC,
+                    receivedElapsedMs = SystemClock.elapsedRealtime(),
+                    updatedAtMs = if (packet.timestampMs > 0L) packet.timestampMs else System.currentTimeMillis(),
+                    viaWifi = hasWifi,
+                    viaBluetooth = hasBt
+                )
+            }
         }
     }
 
@@ -547,7 +586,15 @@ class CompanionBridgeRepository(private val context: Context) {
 
     fun sendChatNotification(notification: CarChatNotification) {
         if (currentRole != CompanionDeviceRole.PHONE_TRANSMITTER) return
-        if (activeWriters.isEmpty()) return
+        if (activeWriters.isEmpty()) {
+            synchronized(pendingNotifications) {
+                if (pendingNotifications.none { it.id == notification.id }) {
+                    if (pendingNotifications.size >= 12) pendingNotifications.removeFirst()
+                    pendingNotifications.addLast(notification)
+                }
+            }
+            return
+        }
         sendPacket(
             VeloLinkPacket.ChatNotification(
                 id = notification.id,
@@ -559,6 +606,68 @@ class CompanionBridgeRepository(private val context: Context) {
         )
     }
 
+    private fun flushQueuedAndRecentNotifications() {
+        val toFlush = mutableListOf<CarChatNotification>()
+        synchronized(pendingNotifications) {
+            toFlush.addAll(pendingNotifications)
+            pendingNotifications.clear()
+        }
+        val recentCaptured = VeloNotificationBridge.notifications.value
+            .filterNot { it.isFromPhoneBridge }
+            .take(6)
+            .reversed()
+        recentCaptured.forEach { item ->
+            if (toFlush.none { it.id == item.id }) {
+                toFlush.add(item)
+            }
+        }
+        toFlush.forEach { item ->
+            sendPacket(
+                VeloLinkPacket.ChatNotification(
+                    id = item.id,
+                    app = item.app,
+                    sender = item.sender,
+                    message = item.message,
+                    timestampMs = item.timestampMs
+                )
+            )
+        }
+    }
+
+    fun updateLocalBatteryStatus(
+        percent: Int,
+        isCharging: Boolean,
+        pluggedSource: String,
+        temperatureC: Float,
+        force: Boolean = false
+    ) {
+        if (percent !in 0..100) return
+        val packet = VeloLinkPacket.BatteryUpdate(
+            percent = percent,
+            isCharging = isCharging,
+            pluggedSource = pluggedSource,
+            temperatureC = temperatureC,
+            timestampMs = System.currentTimeMillis()
+        )
+        val previous = cachedLocalBatteryPacket
+        val changed = previous == null ||
+            previous.percent != packet.percent ||
+            previous.isCharging != packet.isCharging ||
+            previous.pluggedSource != packet.pluggedSource
+        cachedLocalBatteryPacket = packet
+        if (currentRole != CompanionDeviceRole.PHONE_TRANSMITTER) return
+        sendBatteryPacket(packet, force = force || changed)
+    }
+
+    private fun sendBatteryPacket(packet: VeloLinkPacket.BatteryUpdate, force: Boolean) {
+        val writers = activeWriters.filter { it.isWifi }.ifEmpty { activeWriters.toList() }
+        if (writers.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastSentBatteryTimeMs < 5000L) return
+        lastSentBatteryTimeMs = now
+        sendPacketToWriters(packet, writers)
+    }
+
     fun sendRemoteCommand(action: String, valueMs: Long = 0L): Boolean {
         if (activeWriters.isEmpty()) return false
         sendPacket(VeloLinkPacket.RemoteCommand(action = action, valueMs = valueMs))
@@ -567,6 +676,11 @@ class CompanionBridgeRepository(private val context: Context) {
 
     private fun sendPacket(packet: VeloLinkPacket) {
         val writers = activeWriters.toList()
+        if (writers.isEmpty()) return
+        sendPacketToWriters(packet, writers)
+    }
+
+    private fun sendPacketToWriters(packet: VeloLinkPacket, writers: List<ActiveTransportWriter>) {
         if (writers.isEmpty()) return
         val line = VeloLinkProtocol.encode(packet)
         scope.launch {

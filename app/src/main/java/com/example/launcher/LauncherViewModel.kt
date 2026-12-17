@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.media.AudioManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -20,11 +21,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherThemeMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -34,6 +38,7 @@ import java.util.Locale
 
 data class LauncherUiState(
     val isLoading: Boolean = true,
+    val hasLoadedSettings: Boolean = false,
     val allVisibleApps: List<AppEntry> = emptyList(),
     val pinnedApps: List<AppEntry> = emptyList(),
     val taskbarApps: List<AppEntry> = emptyList(),
@@ -57,8 +62,11 @@ data class LauncherUiState(
     val odometer: OdometerUiState = OdometerUiState(),
     val equalizer: CarEqualizerUiState = CarEqualizerUiState(),
     val weather: WeatherData = WeatherData(),
+    val photos: PhotoGalleryUiState = PhotoGalleryUiState(),
+    val phoneBattery: RemoteBatterySnapshot? = null,
     val chatNotifications: List<CarChatNotification> = emptyList(),
     val activeChatBanner: CarChatNotification? = null,
+    val hasLocalNotificationAccess: Boolean = false,
     val companionBridge: CompanionBridgeUiState = CompanionBridgeUiState(),
     val statusMessage: String? = null
 )
@@ -72,6 +80,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val locationRepository = LocationRepository(appContext)
     private val mapTileRepository = MapTileRepository()
     private val equalizerRepository = CarEqualizerRepository()
+    private val photoRepository = PhotoRepository(appContext)
     private val companionBridgeRepository = CompanionBridgeRepository(appContext)
     private val preferences = LauncherPreferences(appContext)
 
@@ -87,6 +96,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         OdometerUiState(hasLocationPermission = locationRepository.hasLocationPermission())
     )
     private val weatherStateFlow = MutableStateFlow(WeatherData())
+    private val photoActiveIndexFlow = MutableStateFlow(0)
+    private val photosStateFlow = MutableStateFlow(PhotoGalleryUiState())
+    private val liveCardOpacityOverrideFlow = MutableStateFlow<Float?>(null)
     private var pendingOdometerMeters = 0.0
     private var lyricsFetchJob: Job? = null
     private var mapSearchJob: Job? = null
@@ -127,6 +139,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         registerReceivers()
+        systemTelemetryFlow.value.let { snap ->
+            companionBridgeRepository.updateLocalBatteryStatus(
+                percent = snap.batteryPercent,
+                isCharging = snap.isCharging,
+                pluggedSource = snap.batteryPluggedSource,
+                temperatureC = snap.batteryTempC
+            )
+        }
         refreshApps()
         refreshWeather()
         viewModelScope.launch {
@@ -163,6 +183,53 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     wifiHost = settings.companionWifiHost,
                     bluetoothAddress = settings.companionBtAddress
                 )
+                if (settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                    val snap = systemTelemetryFlow.value
+                    companionBridgeRepository.updateLocalBatteryStatus(
+                        percent = snap.batteryPercent,
+                        isCharging = snap.isCharging,
+                        pluggedSource = snap.batteryPluggedSource,
+                        temperatureC = snap.batteryTempC
+                    )
+                }
+            }
+        }
+
+        // Keep only the currently visible photo decoded in low-RAM RGB_565
+        viewModelScope.launch {
+            combine(
+                preferences.settingsFlow
+                    .map {
+                        Triple(it.photoPathsRaw, it.photoIntervalSeconds, it.photosPaused)
+                    }
+                    .distinctUntilChanged(),
+                photoActiveIndexFlow
+            ) { prefSlice, idx ->
+                prefSlice to idx
+            }.collect { (prefSlice, idx) ->
+                val rawPaths = PhotoRepository.parseStoredPhotoList(prefSlice.first)
+                val validPaths = photoRepository.pruneMissingFiles(rawPaths)
+                if (validPaths != rawPaths) {
+                    preferences.setPhotoPaths(validPaths)
+                }
+                val safeIdx = if (validPaths.isEmpty()) 0 else idx.coerceIn(0, validPaths.size - 1)
+                if (safeIdx != idx) {
+                    photoActiveIndexFlow.value = safeIdx
+                }
+                val activeBmp = if (validPaths.isNotEmpty()) {
+                    photoRepository.loadActivePhotoBitmap(validPaths[safeIdx])
+                } else {
+                    null
+                }
+                photosStateFlow.update { current ->
+                    current.copy(
+                        photoPaths = validPaths,
+                        activeIndex = safeIdx,
+                        intervalSeconds = prefSlice.second,
+                        isPaused = prefSlice.third,
+                        activeBitmap = activeBmp
+                    )
+                }
             }
         }
 
@@ -175,17 +242,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Periodic lightweight track position sync while Phone Transmitter is actively playing
+        // Periodic lightweight track position + phone battery sync while Phone Transmitter is connected
         viewModelScope.launch {
+            var tickCount = 0
             while (isActive) {
                 delay(3000L)
+                tickCount++
                 val settings = _uiState.value.settings
                 val media = mediaRepository.mediaState.value
                 if (settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER &&
-                    companionBridgeRepository.bridgeState.value.isAnyLinkConnected &&
-                    media.isPlaying
+                    companionBridgeRepository.bridgeState.value.isAnyLinkConnected
                 ) {
-                    companionBridgeRepository.sendMediaSnapshot(media) { null }
+                    if (media.isPlaying) {
+                        companionBridgeRepository.sendMediaSnapshot(media) { null }
+                    }
+                    if (tickCount % 5 == 0) {
+                        val batIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                        val bat = extractBatteryInfo(batIntent)
+                        systemTelemetryFlow.update {
+                            it.copy(
+                                batteryPercent = bat.percent,
+                                isCharging = bat.isCharging,
+                                batteryPluggedSource = bat.pluggedSource,
+                                batteryTempC = bat.temperatureC
+                            )
+                        }
+                        companionBridgeRepository.updateLocalBatteryStatus(
+                            percent = bat.percent,
+                            isCharging = bat.isCharging,
+                            pluggedSource = bat.pluggedSource,
+                            temperatureC = bat.temperatureC,
+                            force = true
+                        )
+                    }
                 }
             }
         }
@@ -292,9 +381,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 combine(
                     mediaRepository.mediaState,
                     companionBridgeRepository.remoteMedia,
-                    companionBridgeRepository.bridgeState
-                ) { localMedia, remoteMedia, bridge ->
-                    mergeMediaStates(localMedia, remoteMedia, bridge)
+                    companionBridgeRepository.bridgeState,
+                    companionBridgeRepository.remoteBattery
+                ) { localMedia, remoteMedia, bridge, remoteBattery ->
+                    mergeMediaStates(localMedia, remoteMedia, bridge) to remoteBattery
                 },
                 combine(
                     lyricsStateFlow,
@@ -308,13 +398,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 combine(
                     VeloNotificationBridge.notifications,
                     VeloNotificationBridge.activeBanner,
-                    companionBridgeRepository.bridgeState
-                ) { chats, banner, bridge ->
-                    TertiaryCombineState(chats, banner, bridge)
+                    companionBridgeRepository.bridgeState,
+                    photosStateFlow,
+                    liveCardOpacityOverrideFlow
+                ) { chats, banner, bridge, photos, liveCardOpacity ->
+                    TertiaryCombineState(chats, banner, bridge, photos, liveCardOpacity)
                 }
-            ) { core, recentPkgs, mergedMedia, secondary, tertiary ->
+            ) { core, recentPkgs, mediaAndBattery, secondary, tertiary ->
+                val mergedMedia = mediaAndBattery.first
+                val remoteBattery = mediaAndBattery.second
                 val installed = core.installed
-                val settings = core.settings
+                val settings = core.settings.let { base ->
+                    val override = tertiary.liveCardOpacity
+                    if (override != null) base.copy(cardOpacity = override) else base
+                }
                 val query = core.query
                 val loading = core.loading
                 val telemetry = core.telemetry
@@ -345,6 +442,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
                 LauncherUiState(
                     isLoading = loading,
+                    hasLoadedSettings = true,
                     allVisibleApps = visibleApps,
                     pinnedApps = pinnedList,
                     taskbarApps = taskbarList,
@@ -370,8 +468,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     ),
                     equalizer = secondary.equalizer,
                     weather = secondary.weather,
+                    photos = tertiary.photos,
+                    phoneBattery = remoteBattery,
                     chatNotifications = tertiary.chats,
                     activeChatBanner = tertiary.banner,
+                    hasLocalNotificationAccess = mediaRepository.isNotificationAccessEnabled(),
                     companionBridge = tertiary.bridge,
                     statusMessage = statusMessageFlow.value
                 )
@@ -630,6 +731,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setCardOpacity(opacity: Float, persist: Boolean = true) {
+        val clamped = LauncherSettingsState.clampCardOpacity(opacity)
+        liveCardOpacityOverrideFlow.value = clamped
+        if (persist) {
+            viewModelScope.launch {
+                preferences.setCardOpacity(clamped)
+                liveCardOpacityOverrideFlow.value = null
+            }
+        }
+    }
+
     fun setShowIcons(enabled: Boolean) {
         viewModelScope.launch {
             if (!enabled) {
@@ -657,13 +769,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         posXFraction: Float,
         posYFraction: Float
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.setPlayerCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
     fun resetPlayerCardLayout() {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.resetPlayerCardLayout()
         }
     }
@@ -674,22 +786,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         posXFraction: Float,
         posYFraction: Float
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.setMapsCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
     fun resetMapsCardLayout() {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.resetMapsCardLayout()
         }
     }
-
-    fun getCachedMapTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? =
-        mapTileRepository.getCachedTile(style, zoom, x, y)
-
-    suspend fun loadMapTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? =
-        mapTileRepository.loadTile(style, zoom, x, y)
 
     fun searchOnMaps(query: String) {
         val trimmed = query.trim()
@@ -1003,13 +1109,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         posXFraction: Float,
         posYFraction: Float
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.setOdometerCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
     fun resetOdometerCardLayout() {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.resetOdometerCardLayout()
         }
     }
@@ -1067,13 +1173,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         posXFraction: Float,
         posYFraction: Float
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.setEqualizerCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
     fun resetEqualizerCardLayout() {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.resetEqualizerCardLayout()
         }
     }
@@ -1084,13 +1190,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         posXFraction: Float,
         posYFraction: Float
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.setClockCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
     fun resetClockCardLayout() {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.resetClockCardLayout()
         }
     }
@@ -1112,15 +1218,154 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         posXFraction: Float,
         posYFraction: Float
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.setWeatherCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
     fun resetWeatherCardLayout() {
-        viewModelScope.launch {
+        viewModelScope.launch(NonCancellable) {
             preferences.resetWeatherCardLayout()
         }
+    }
+
+    fun addPhotosFromPicker(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            photosStateFlow.update { it.copy(isImporting = true) }
+            try {
+                val existing = photosStateFlow.value.photoPaths
+                val updated = photoRepository.importPhotosFromUris(uris, existing)
+                val firstNewIdx = if (existing.isNotEmpty() && updated.size > existing.size) {
+                    existing.size
+                } else {
+                    0
+                }
+                photoActiveIndexFlow.value = firstNewIdx.coerceIn(0, (updated.size - 1).coerceAtLeast(0))
+                preferences.setPhotoPaths(updated)
+            } finally {
+                photosStateFlow.update { it.copy(isImporting = false) }
+            }
+        }
+    }
+
+    fun advancePhoto() {
+        val total = photosStateFlow.value.photoPaths.size
+        if (total <= 1) return
+        photoActiveIndexFlow.update { current ->
+            PhotoRepository.nextPhotoIndex(current, total)
+        }
+    }
+
+    fun togglePhotosPaused() {
+        val nextPaused = !photosStateFlow.value.isPaused
+        viewModelScope.launch {
+            preferences.setPhotosPaused(nextPaused)
+        }
+    }
+
+    fun setPhotoIntervalSeconds(seconds: Int) {
+        val clamped = PhotoRepository.clampIntervalSeconds(seconds)
+        viewModelScope.launch {
+            preferences.setPhotoIntervalSeconds(clamped)
+        }
+    }
+
+    fun removeCurrentPhoto() {
+        val paths = photosStateFlow.value.photoPaths
+        if (paths.isEmpty()) return
+        val idx = photoActiveIndexFlow.value.coerceIn(0, paths.size - 1)
+        val pathToDelete = paths[idx]
+        val remaining = paths.toMutableList().apply { removeAt(idx) }
+        viewModelScope.launch {
+            photoRepository.deletePhotoFile(pathToDelete)
+            photoActiveIndexFlow.value = if (remaining.isEmpty()) 0 else idx.coerceIn(0, remaining.size - 1)
+            preferences.setPhotoPaths(remaining)
+        }
+    }
+
+    fun clearAllPhotos() {
+        val paths = photosStateFlow.value.photoPaths
+        viewModelScope.launch {
+            photoRepository.clearAllPhotos(paths)
+            photoActiveIndexFlow.value = 0
+            preferences.setPhotoPaths(emptyList())
+        }
+    }
+
+    fun savePhotosCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch(NonCancellable) {
+            preferences.setPhotosCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetPhotosCardLayout() {
+        viewModelScope.launch(NonCancellable) {
+            preferences.resetPhotosCardLayout()
+        }
+    }
+
+    fun saveNotificationsCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch(NonCancellable) {
+            preferences.setNotificationsCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetNotificationsCardLayout() {
+        viewModelScope.launch(NonCancellable) {
+            preferences.resetNotificationsCardLayout()
+        }
+    }
+
+    fun savePhoneBatteryCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        viewModelScope.launch(NonCancellable) {
+            preferences.setPhoneBatteryCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+        }
+    }
+
+    fun resetPhoneBatteryCardLayout() {
+        viewModelScope.launch(NonCancellable) {
+            preferences.resetPhoneBatteryCardLayout()
+        }
+    }
+
+    fun openChatApp(chatApp: ChatAppType): Boolean {
+        val candidatePkgs = when (chatApp) {
+            ChatAppType.WHATSAPP -> listOf("com.whatsapp", "com.whatsapp.w4b")
+            ChatAppType.MESSENGER -> listOf("com.facebook.orca", "com.facebook.mlite")
+            ChatAppType.FACEBOOK -> listOf("com.facebook.katana")
+            ChatAppType.FACEBOOK_LITE -> listOf("com.facebook.lite")
+        }
+        val installed = installedAppsFlow.value.firstOrNull { it.packageName in candidatePkgs }
+        if (installed != null) {
+            return launchApp(installed)
+        }
+        for (pkg in candidatePkgs) {
+            val intent = runCatching {
+                appContext.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }.getOrNull()
+            if (intent != null && runCatching { appContext.startActivity(intent) }.isSuccess) {
+                return true
+            }
+        }
+        return false
     }
 
     fun setCardVisible(card: com.example.ui.DashboardCard, visible: Boolean) {
@@ -1179,9 +1424,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onTrimMemory(level: Int) {
         repository.trimMemory(level)
-        mapTileRepository.trimMemory(level)
         lyricsRepository.trimMemory(level)
         mediaRepository.trimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        ) {
+            photoRepository.trimMemory()
+        }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             companionBridgeRepository.clearRemoteMediaArtCache()
         }
@@ -1291,11 +1540,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             null,
             IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         )
-        val (pct, charging) = extractBatteryInfo(batteryIntent)
+        val bat = extractBatteryInfo(batteryIntent)
         return TelemetrySnapshot(
             nowMillis = System.currentTimeMillis(),
-            batteryPercent = pct,
-            isCharging = charging,
+            batteryPercent = bat.percent,
+            isCharging = bat.isCharging,
+            batteryPluggedSource = bat.pluggedSource,
+            batteryTempC = bat.temperatureC,
             isDefaultHome = repository.isDefaultLauncher(),
             memoryUsageMb = computeUsedMemoryMb(),
             audio = repository.getAudioSnapshot()
@@ -1312,21 +1563,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun updateBatteryFromIntent(intent: Intent) {
-        val (pct, charging) = extractBatteryInfo(intent)
+        val bat = extractBatteryInfo(intent)
         systemTelemetryFlow.update {
-            it.copy(batteryPercent = pct, isCharging = charging)
+            it.copy(
+                batteryPercent = bat.percent,
+                isCharging = bat.isCharging,
+                batteryPluggedSource = bat.pluggedSource,
+                batteryTempC = bat.temperatureC
+            )
         }
+        companionBridgeRepository.updateLocalBatteryStatus(
+            percent = bat.percent,
+            isCharging = bat.isCharging,
+            pluggedSource = bat.pluggedSource,
+            temperatureC = bat.temperatureC
+        )
     }
 
-    private fun extractBatteryInfo(intent: Intent?): Pair<Int, Boolean> {
-        if (intent == null) return -1 to false
+    private fun extractBatteryInfo(intent: Intent?): LocalBatterySnapshot {
+        if (intent == null) return LocalBatterySnapshot(-1, false, "none", 0f)
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
-        return pct to charging
+        val pluggedInt = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val pluggedSource = when {
+            (pluggedInt and BatteryManager.BATTERY_PLUGGED_AC) != 0 -> "ac"
+            (pluggedInt and BatteryManager.BATTERY_PLUGGED_USB) != 0 -> "usb"
+            (pluggedInt and BatteryManager.BATTERY_PLUGGED_WIRELESS) != 0 -> "wireless"
+            else -> "none"
+        }
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        val tempC = (tempTenths / 10f).coerceIn(0f, 100f)
+        return LocalBatterySnapshot(
+            percent = pct,
+            isCharging = charging,
+            pluggedSource = pluggedSource,
+            temperatureC = tempC
+        )
     }
 
     private fun computeUsedMemoryMb(): Long {
@@ -1374,15 +1650,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private data class TertiaryCombineState(
         val chats: List<CarChatNotification>,
         val banner: CarChatNotification?,
-        val bridge: CompanionBridgeUiState
+        val bridge: CompanionBridgeUiState,
+        val photos: PhotoGalleryUiState,
+        val liveCardOpacity: Float?
     )
 
     private data class TelemetrySnapshot(
         val nowMillis: Long,
         val batteryPercent: Int,
         val isCharging: Boolean,
+        val batteryPluggedSource: String,
+        val batteryTempC: Float,
         val isDefaultHome: Boolean,
         val memoryUsageMb: Long,
         val audio: CarAudioSnapshot
+    )
+
+    private data class LocalBatterySnapshot(
+        val percent: Int,
+        val isCharging: Boolean,
+        val pluggedSource: String,
+        val temperatureC: Float
     )
 }

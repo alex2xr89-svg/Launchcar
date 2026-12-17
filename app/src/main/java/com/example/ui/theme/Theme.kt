@@ -112,3 +112,24 @@ fun VeloLauncherTheme(
         content = content
     )
 }
+
+fun effectiveCardSurfaceColor(
+    baseColor: Color,
+    cardOpacity: Float,
+    isMaximized: Boolean = false
+): Color {
+    val safeOpacity = cardOpacity.coerceIn(0f, 1f)
+    val appliedAlpha = if (isMaximized) maxOf(safeOpacity, 0.88f) else safeOpacity
+    return baseColor.copy(alpha = appliedAlpha)
+}
+
+fun effectiveInnerSurfaceColor(
+    baseColor: Color,
+    cardOpacity: Float,
+    minAlpha: Float = 0.14f
+): Color {
+    val safeOpacity = cardOpacity.coerceIn(0f, 1f)
+    val safeMin = minAlpha.coerceIn(0f, 1f)
+    val scaled = (safeMin + (1f - safeMin) * safeOpacity).coerceIn(safeMin, 1f)
+    return baseColor.copy(alpha = baseColor.alpha * scaled)
+}

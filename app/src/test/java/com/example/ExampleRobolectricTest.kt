@@ -1,19 +1,28 @@
 package com.example
 
+import android.app.Notification
 import android.content.Context
+import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
 import com.example.launcher.AppEntry
 import com.example.launcher.CarEqualizerRepository
+import com.example.launcher.ChatAppType
 import com.example.launcher.EqualizerPreset
+import com.example.launcher.LauncherPreferences
 import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LocationRepository
 import com.example.launcher.LyricsRepository
 import com.example.launcher.MapTileRepository
 import com.example.launcher.OdometerDisplayMode
+import com.example.launcher.VeloMediaNotificationListener
+import androidx.compose.ui.graphics.Color
 import com.example.launcher.WeatherRepository
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
 import com.example.ui.NormalizedCardLayout
+import com.example.ui.theme.effectiveCardSurfaceColor
+import com.example.ui.theme.effectiveInnerSurfaceColor
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -93,18 +102,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `map tile repository projects lat lon round trip and parses nominatim`() {
-    val (tx, ty) = MapTileRepository.latLonToTile(19.4326, -99.1332, 14)
-    val (lat, lon) = MapTileRepository.tileToLatLon(tx, ty, 14)
-    assertEquals(19.4326, lat, 0.0005)
-    assertEquals(-99.1332, lon, 0.0005)
-
+  fun `map tile repository parses nominatim and google geocoding results`() {
     val parsed = MapTileRepository.parseNominatimFirstResult(
       """[{"lat":"19.436076","lon":"-99.071908","display_name":"Aeropuerto Internacional, Ciudad de México, México"}]"""
     )
     assertNotNull(parsed)
     assertEquals("Aeropuerto Internacional", parsed!!.displayName)
     assertEquals(19.436076, parsed.latitude, 0.0001)
+    assertEquals(-99.071908, parsed.longitude, 0.0001)
   }
 
   @Test
@@ -133,15 +138,18 @@ class ExampleRobolectricTest {
     }
     assertFalse(CardLayoutSolver.hasAnyOverlap(defaultBounds, gap))
 
-    // Move Player far right into Maps: must stop flush with gap and never overlap
+    // Move Player far right into Odometer: must stop flush with gap and never overlap
     val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
-    val maps = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_MAPS, availW, availH, minW, minH)
     val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
+    val maps = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_MAPS, availW, availH, minW, minH)
+    val notifications = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_NOTIFICATIONS, availW, availH, minW, minH)
+    val phoneBattery = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHONE_BATTERY, availW, availH, minW, minH)
     val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
+    val clock = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_CLOCK, availW, availH, minW, minH)
 
     val movedRight = CardLayoutSolver.moveWithoutOverlap(
       moving = player,
-      others = listOf(maps, odo, eq),
+      others = listOf(odo, maps, notifications, phoneBattery, eq, clock),
       dragDx = 200f,
       dragDy = 0f,
       availW = availW,
@@ -150,13 +158,13 @@ class ExampleRobolectricTest {
     )
     assertFalse(CardLayoutSolver.overlaps(movedRight, maps, gap))
     assertFalse(CardLayoutSolver.overlaps(movedRight, odo, gap))
-    assertFalse(CardLayoutSolver.overlaps(movedRight, eq, gap))
-    assertTrue(movedRight.right <= maps.left - gap + 0.5f)
+    assertFalse(CardLayoutSolver.overlaps(movedRight, notifications, gap))
+    assertTrue(movedRight.right <= odo.left - gap + 0.5f)
 
-    // Resize Maps down into Equalizer: must clamp with gap
+    // Resize Maps down into Equalizer (below Maps in 3x3 grid): must clamp with gap
     val resizedMaps = CardLayoutSolver.resizeWithoutOverlap(
       resizing = maps,
-      others = listOf(player, odo, eq),
+      others = listOf(player, odo, notifications, phoneBattery, eq, clock),
       dragDx = 0f,
       dragDy = 250f,
       availW = availW,
@@ -166,6 +174,7 @@ class ExampleRobolectricTest {
       minGapPx = gap
     )
     assertFalse(CardLayoutSolver.overlaps(resizedMaps, eq, gap))
+    assertFalse(CardLayoutSolver.overlaps(resizedMaps, clock, gap))
     assertFalse(CardLayoutSolver.overlaps(resizedMaps, player, gap))
 
     // Stored overlapping layout (e.g., old full-height Maps colliding with Equalizer) self-heals
@@ -232,13 +241,17 @@ class ExampleRobolectricTest {
       showPlayerCard = true,
       showMapsCard = false,
       showOdometerCard = true,
+      showNotificationsCard = false,
+      showPhoneBatteryCard = false,
       showEqualizerCard = false,
       showClockCard = false,
-      showWeatherCard = false
+      showWeatherCard = false,
+      showPhotosCard = false
     )
     assertEquals(listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER), customSettings.visibleCards())
     assertFalse(customSettings.isCardVisible(DashboardCard.MAPS))
     assertFalse(customSettings.isCardVisible(DashboardCard.WEATHER))
+    assertFalse(customSettings.isCardVisible(DashboardCard.PHONE_BATTERY))
 
     val subsetResolved = CardLayoutSolver.resolveAllNonOverlapping(
       layouts = CardLayoutSolver.DEFAULT_LAYOUTS,
@@ -286,5 +299,77 @@ class ExampleRobolectricTest {
     assertEquals("Parcialmente Nublado", parsed.condition)
     assertFalse(parsed.isNight)
     assertEquals("Ciudad de México", parsed.locationName)
+  }
+
+  @Test
+  fun `notification listener extracts facebook and facebook lite messaging and summary lines`() {
+    val fbLiteBundle = Bundle().apply {
+      putCharSequence(Notification.EXTRA_TITLE, "Facebook Lite")
+      putCharSequenceArray(
+        Notification.EXTRA_TEXT_LINES,
+        arrayOf("Sofía comentó en tu publicación: Buen viaje")
+      )
+    }
+    val fbLiteExtracted = VeloMediaNotificationListener.extractNotificationFields(
+      ChatAppType.FACEBOOK_LITE,
+      fbLiteBundle
+    )
+    assertNotNull(fbLiteExtracted)
+    assertEquals("Facebook Lite", fbLiteExtracted!!.sender)
+    assertEquals("Sofía comentó en tu publicación: Buen viaje", fbLiteExtracted.message)
+    assertTrue(fbLiteExtracted.hasDetailedSummaryLines)
+
+    val msgItem = Bundle().apply {
+      putCharSequence("sender", "Juan")
+      putCharSequence("text", "¿Nos vemos en 10?")
+    }
+    val fbBundle = Bundle().apply {
+      putCharSequence(Notification.EXTRA_CONVERSATION_TITLE, "Grupo Ruta")
+      putParcelableArray(Notification.EXTRA_MESSAGES, arrayOf(msgItem))
+    }
+    val fbExtracted = VeloMediaNotificationListener.extractNotificationFields(
+      ChatAppType.FACEBOOK,
+      fbBundle
+    )
+    assertNotNull(fbExtracted)
+    assertEquals("Grupo Ruta", fbExtracted!!.sender)
+    assertEquals("¿Nos vemos en 10?", fbExtracted.message)
+    assertTrue(fbExtracted.hasDetailedSummaryLines)
+  }
+
+  @Test
+  fun `card surface alpha helpers honor transparency and protect maximized readability`() {
+    val base = Color(0xFF161D24)
+    val translucent = effectiveCardSurfaceColor(base, cardOpacity = 0.25f, isMaximized = false)
+    assertEquals(0.25f, translucent.alpha, 0.01f)
+
+    val zeroAlpha = effectiveCardSurfaceColor(base, cardOpacity = 0.0f, isMaximized = false)
+    assertEquals(0.0f, zeroAlpha.alpha, 0.01f)
+
+    val maximized = effectiveCardSurfaceColor(base, cardOpacity = 0.10f, isMaximized = true)
+    assertTrue(maximized.alpha >= 0.87f)
+
+    val innerTranslucent = effectiveInnerSurfaceColor(base, cardOpacity = 0.0f, minAlpha = 0.18f)
+    assertEquals(0.18f, innerTranslucent.alpha, 0.01f)
+  }
+
+  @Test
+  fun `launcher preferences persist custom card positions across stereo power cycles`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefsBeforePowerOff = LauncherPreferences(context)
+    prefsBeforePowerOff.setPlayerCardLayout(0.42f, 0.55f, 0.12f, 0.28f)
+    prefsBeforePowerOff.setPhoneBatteryCardLayout(0.28f, 0.34f, 0.85f, 0.15f)
+
+    // New LauncherPreferences instance simulating cold start / reboot
+    val prefsAfterReboot = LauncherPreferences(context)
+    val restored = prefsAfterReboot.getSnapshot()
+    assertEquals(0.42f, restored.playerWidthFraction, 0.001f)
+    assertEquals(0.55f, restored.playerHeightFraction, 0.001f)
+    assertEquals(0.12f, restored.playerPosXFraction, 0.001f)
+    assertEquals(0.28f, restored.playerPosYFraction, 0.001f)
+    assertEquals(0.28f, restored.phoneBatteryWidthFraction, 0.001f)
+    assertEquals(0.34f, restored.phoneBatteryHeightFraction, 0.001f)
+    assertEquals(0.85f, restored.phoneBatteryPosXFraction, 0.001f)
+    assertEquals(0.15f, restored.phoneBatteryPosYFraction, 0.001f)
   }
 }

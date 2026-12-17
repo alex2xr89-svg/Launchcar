@@ -8,14 +8,18 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class ChatAppType(val key: String, val displayName: String) {
-    WHATSAPP("whatsapp", "WhatsApp"),
-    MESSENGER("messenger", "Messenger");
+enum class ChatAppType(val key: String, val displayName: String, val primaryPackageName: String) {
+    WHATSAPP("whatsapp", "WhatsApp", "com.whatsapp"),
+    MESSENGER("messenger", "Messenger", "com.facebook.orca"),
+    FACEBOOK("facebook", "Facebook", "com.facebook.katana"),
+    FACEBOOK_LITE("facebook_lite", "Facebook Lite", "com.facebook.lite");
 
     companion object {
         fun fromPackage(packageName: String?): ChatAppType? = when (packageName) {
             "com.whatsapp", "com.whatsapp.w4b" -> WHATSAPP
             "com.facebook.orca", "com.facebook.mlite" -> MESSENGER
+            "com.facebook.katana" -> FACEBOOK
+            "com.facebook.lite" -> FACEBOOK_LITE
             else -> null
         }
 
@@ -30,7 +34,8 @@ data class CarChatNotification(
     val sender: String,
     val message: String,
     val timestampMs: Long,
-    val isFromPhoneBridge: Boolean = false
+    val isFromPhoneBridge: Boolean = false,
+    val statusBarKey: String = ""
 )
 
 /**
@@ -47,7 +52,7 @@ object VeloNotificationBridge {
     private val _activeBanner = MutableStateFlow<CarChatNotification?>(null)
     val activeBanner: StateFlow<CarChatNotification?> = _activeBanner.asStateFlow()
 
-    private val _localCapturedEvents = MutableSharedFlow<CarChatNotification>(extraBufferCapacity = 8)
+    private val _localCapturedEvents = MutableSharedFlow<CarChatNotification>(extraBufferCapacity = 16)
     val localCapturedEvents: SharedFlow<CarChatNotification> = _localCapturedEvents.asSharedFlow()
 
     fun buildDedupKey(app: ChatAppType, sender: String, message: String): String {
@@ -59,38 +64,75 @@ object VeloNotificationBridge {
         message: String,
         isGroupSummary: Boolean
     ): Boolean {
-        if (isGroupSummary) return false
+        return shouldAcceptNotification(
+            sender = sender,
+            message = message,
+            isGroupSummary = isGroupSummary,
+            hasDetailedSummaryLines = false,
+            isOngoing = false
+        )
+    }
+
+    fun shouldAcceptNotification(
+        sender: String,
+        message: String,
+        isGroupSummary: Boolean,
+        hasDetailedSummaryLines: Boolean = false,
+        isOngoing: Boolean = false
+    ): Boolean {
+        if (isOngoing) return false
+        if (isGroupSummary && !hasDetailedSummaryLines) return false
         val cleanMsg = message.trim()
         if (cleanMsg.isEmpty() || sender.isBlank()) return false
-        // Ignore noisy OS/sync placeholder summaries
+
         val lower = cleanMsg.lowercase()
         if (lower.contains("buscando mensajes") ||
             lower.contains("checking for new messages") ||
             lower.contains("chat heads active") ||
-            lower.contains("burbujas activas")
+            lower.contains("burbujas activas") ||
+            lower.contains("facebook está ejecutándose") ||
+            lower.contains("facebook is running") ||
+            lower.contains("cargando historial") ||
+            lower.contains("copia de seguridad")
         ) {
+            return false
+        }
+
+        // Skip bare group count placeholders when a real child notification already represents them
+        if (isGroupSummary && isGenericCountPlaceholder(lower)) {
             return false
         }
         return true
     }
 
-    fun pushLocalCaptured(notification: CarChatNotification) {
+    private fun isGenericCountPlaceholder(lower: String): Boolean {
+        return Regex("^\\d+\\s+(nuevos?\\s+)?(mensajes?|notificaciones?|chats?|new\\s+messages?|notifications?)\\.?$").matches(lower)
+    }
+
+    fun pushLocalCaptured(notification: CarChatNotification, triggerBanner: Boolean = true) {
         if (isDuplicateRecent(notification)) return
         appendBounded(notification)
-        _activeBanner.value = notification
+        if (triggerBanner) {
+            _activeBanner.value = notification
+        }
         _localCapturedEvents.tryEmit(notification)
     }
 
-    fun pushFromPhoneBridge(notification: CarChatNotification) {
+    fun pushFromPhoneBridge(notification: CarChatNotification, triggerBanner: Boolean = true) {
         if (isDuplicateRecent(notification)) return
         val bridged = notification.copy(isFromPhoneBridge = true)
         appendBounded(bridged)
-        _activeBanner.value = bridged
+        if (triggerBanner) {
+            _activeBanner.value = bridged
+        }
     }
 
-    fun removeByKey(id: String) {
-        _notifications.update { list -> list.filterNot { it.id == id } }
-        if (_activeBanner.value?.id == id) {
+    fun removeByKey(idOrStatusBarKey: String) {
+        _notifications.update { list ->
+            list.filterNot { it.id == idOrStatusBarKey || (it.statusBarKey.isNotEmpty() && it.statusBarKey == idOrStatusBarKey) }
+        }
+        val active = _activeBanner.value
+        if (active != null && (active.id == idOrStatusBarKey || (active.statusBarKey.isNotEmpty() && active.statusBarKey == idOrStatusBarKey))) {
             _activeBanner.value = null
         }
     }
@@ -107,9 +149,10 @@ object VeloNotificationBridge {
     private fun isDuplicateRecent(candidate: CarChatNotification): Boolean {
         val current = _notifications.value
         val candidateDedup = buildDedupKey(candidate.app, candidate.sender, candidate.message)
-        return current.take(4).any { existing ->
-            buildDedupKey(existing.app, existing.sender, existing.message) == candidateDedup &&
-                kotlin.math.abs(candidate.timestampMs - existing.timestampMs) < 3_000L
+        return current.take(6).any { existing ->
+            (existing.id == candidate.id) ||
+                (buildDedupKey(existing.app, existing.sender, existing.message) == candidateDedup &&
+                    kotlin.math.abs(candidate.timestampMs - existing.timestampMs) < 10_000L)
         }
     }
 

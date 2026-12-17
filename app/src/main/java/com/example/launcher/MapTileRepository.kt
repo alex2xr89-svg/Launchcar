@@ -1,11 +1,5 @@
 package com.example.launcher
 
-import android.content.ComponentCallbacks2
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.LruCache
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,20 +10,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.PI
-import kotlin.math.atan
-import kotlin.math.cos
-import kotlin.math.ln
-import kotlin.math.pow
-import kotlin.math.sinh
-import kotlin.math.tan
-
-enum class MapTileStyle(val key: String) {
-    STREET_DARK("dark"),
-    STREET_LIGHT("light"),
-    SATELLITE("sat")
-}
 
 data class MapSearchResult(
     val displayName: String,
@@ -44,75 +24,6 @@ data class MapRouteResult(
 )
 
 class MapTileRepository {
-
-    // Bounded to 24 tiles in RGB_565 (~128 KB each => ~3 MB max vs ~110 MB previously)
-    private val tileCache = object : LruCache<String, ImageBitmap>(24) {}
-    private val inFlight = ConcurrentHashMap.newKeySet<String>()
-
-    fun getCachedTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? {
-        return tileCache.get(cacheKey(style, zoom, x, y))
-    }
-
-    fun trimMemory(level: Int) {
-        when {
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                tileCache.evictAll()
-            }
-            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
-                tileCache.trimToSize(6)
-            }
-        }
-    }
-
-    suspend fun loadTile(style: MapTileStyle, zoom: Int, x: Int, y: Int): ImageBitmap? {
-        val key = cacheKey(style, zoom, x, y)
-        tileCache.get(key)?.let { return it }
-        if (!inFlight.add(key)) return null
-
-        return try {
-            withContext(Dispatchers.IO) {
-                val primaryUrl = buildTileUrl(style, zoom, x, y)
-                val fallbackUrl = buildFallbackTileUrl(style, zoom, x, y)
-                val bitmap = fetchDecodedTile(primaryUrl)
-                    ?: fallbackUrl?.let { fetchDecodedTile(it) }
-                if (bitmap != null) {
-                    val imageBitmap = bitmap.asImageBitmap()
-                    tileCache.put(key, imageBitmap)
-                    imageBitmap
-                } else {
-                    null
-                }
-            }
-        } finally {
-            inFlight.remove(key)
-        }
-    }
-
-    private fun fetchDecodedTile(urlStr: String): Bitmap? {
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5000
-                readTimeout = 5000
-                setRequestProperty("User-Agent", TILE_USER_AGENT)
-                setRequestProperty("Accept", "image/png,image/jpeg,*/*")
-            }
-            if (connection.responseCode !in 200..299) return null
-            val decodeOpts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.RGB_565
-                inMutable = false
-            }
-            connection.inputStream.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            }
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection?.disconnect()
-        }
-    }
 
     suspend fun searchPlace(query: String): MapSearchResult? {
         val trimmed = query.trim()
@@ -203,7 +114,7 @@ class MapTileRepository {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", TILE_USER_AGENT)
+                setRequestProperty("User-Agent", NETWORK_USER_AGENT)
                 setRequestProperty("Accept", "application/json")
             }
             if (connection.responseCode in 200..299) {
@@ -220,55 +131,9 @@ class MapTileRepository {
         }
     }
 
-    private fun cacheKey(style: MapTileStyle, zoom: Int, x: Int, y: Int): String {
-        // Dark and Light street modes share the same base OSM/Esri bitmap (night styling is applied via ColorFilter)
-        val group = if (style == MapTileStyle.SATELLITE) "sat" else "street"
-        return "$group/$zoom/$x/$y"
-    }
-
     companion object {
-        const val MIN_LAT = -85.05112878
-        const val MAX_LAT = 85.05112878
-        private const val TILE_USER_AGENT = "VeloCarLauncher/1.0 (Android; car-dashboard)"
+        private const val NETWORK_USER_AGENT = "VeloCarLauncher/1.0 (Android; car-dashboard)"
         private const val MAX_ROUTE_POINTS = 240
-
-        fun buildTileUrl(style: MapTileStyle, zoom: Int, x: Int, y: Int): String {
-            return when (style) {
-                MapTileStyle.STREET_DARK,
-                MapTileStyle.STREET_LIGHT ->
-                    "https://tile.openstreetmap.org/$zoom/$x/$y.png"
-                MapTileStyle.SATELLITE ->
-                    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$y/$x"
-            }
-        }
-
-        fun buildFallbackTileUrl(style: MapTileStyle, zoom: Int, x: Int, y: Int): String? {
-            return when (style) {
-                MapTileStyle.STREET_DARK,
-                MapTileStyle.STREET_LIGHT ->
-                    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$zoom/$y/$x"
-                MapTileStyle.SATELLITE -> null
-            }
-        }
-
-        fun latLonToTile(latitude: Double, longitude: Double, zoom: Int): Pair<Double, Double> {
-            val n = 2.0.pow(zoom)
-            val clampedLat = latitude.coerceIn(MIN_LAT, MAX_LAT)
-            val latRad = Math.toRadians(clampedLat)
-            val x = ((longitude + 180.0) / 360.0) * n
-            val y = ((1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0) * n
-            return x to y
-        }
-
-        fun tileToLatLon(tileX: Double, tileY: Double, zoom: Int): Pair<Double, Double> {
-            val n = 2.0.pow(zoom)
-            val wrappedX = ((tileX % n) + n) % n
-            val clampedY = tileY.coerceIn(0.0, n - 1e-6)
-            val lon = (wrappedX / n) * 360.0 - 180.0
-            val latRad = atan(sinh(PI * (1.0 - 2.0 * clampedY / n)))
-            val lat = Math.toDegrees(latRad).coerceIn(MIN_LAT, MAX_LAT)
-            return lat to lon
-        }
 
         fun parseNominatimFirstResult(jsonBody: String): MapSearchResult? {
             return runCatching {

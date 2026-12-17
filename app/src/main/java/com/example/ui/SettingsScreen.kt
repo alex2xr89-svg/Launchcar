@@ -31,17 +31,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +66,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,10 +81,12 @@ import com.example.R
 import com.example.launcher.AppEntry
 import com.example.launcher.CompanionDeviceRole
 import com.example.launcher.GpsSourceMode
+import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LauncherUiState
 import com.example.launcher.OdometerDisplayMode
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherThemeMode
+import com.example.ui.theme.effectiveCardSurfaceColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -98,6 +107,7 @@ fun SettingsScreen(
     onSetUse24HourClock: (Boolean) -> Unit,
     onSetCardVisible: (DashboardCard, Boolean) -> Unit,
     onSetOdometerDisplayMode: (OdometerDisplayMode) -> Unit,
+    onSetCardOpacity: (Float, Boolean) -> Unit,
     onResetAllCardsAndLayouts: () -> Unit,
     onSetCompanionRole: (CompanionDeviceRole) -> Unit,
     onSetCompanionWifiHost: (String) -> Unit,
@@ -509,7 +519,7 @@ fun SettingsScreen(
                             )
                         }
                         Surface(
-                            color = if (uiState.media.hasNotificationAccess) {
+                            color = if (uiState.hasLocalNotificationAccess) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant
@@ -517,9 +527,9 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = if (uiState.media.hasNotificationAccess) "Activo" else "Activar",
+                                text = if (uiState.hasLocalNotificationAccess) "Activo" else "Activar",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (uiState.media.hasNotificationAccess) {
+                                color = if (uiState.hasLocalNotificationAccess) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -627,6 +637,46 @@ fun SettingsScreen(
                         checked = uiState.settings.showWeatherCard,
                         testTag = "switch_card_weather",
                         onCheckedChange = { onSetCardVisible(DashboardCard.WEATHER, it) }
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.PhotoLibrary,
+                        title = stringResource(R.string.settings_card_photos_title),
+                        subtitle = stringResource(R.string.settings_card_photos_desc),
+                        checked = uiState.settings.showPhotosCard,
+                        testTag = "switch_card_photos",
+                        onCheckedChange = { onSetCardVisible(DashboardCard.PHOTOS, it) }
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.NotificationsActive,
+                        title = stringResource(R.string.settings_card_notifications_title),
+                        subtitle = stringResource(R.string.settings_card_notifications_desc),
+                        checked = uiState.settings.showNotificationsCard,
+                        testTag = "switch_card_notifications",
+                        onCheckedChange = { onSetCardVisible(DashboardCard.NOTIFICATIONS, it) }
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.BatteryChargingFull,
+                        title = stringResource(R.string.settings_card_phone_battery_title),
+                        subtitle = stringResource(R.string.settings_card_phone_battery_desc),
+                        checked = uiState.settings.showPhoneBatteryCard,
+                        testTag = "switch_card_phone_battery",
+                        onCheckedChange = { onSetCardVisible(DashboardCard.PHONE_BATTERY, it) }
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    CardTransparencySelectorRow(
+                        currentOpacity = uiState.settings.cardOpacity,
+                        onOpacityChanged = onSetCardOpacity
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1180,6 +1230,197 @@ private fun UiScaleSelectorRow(
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .testTag("ui_scale_chip_$presetPct")
+                ) {
+                    Text(
+                        text = "$presetPct%",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardTransparencySelectorRow(
+    currentOpacity: Float,
+    onOpacityChanged: (Float, Boolean) -> Unit
+) {
+    val transparencyFraction = LauncherSettingsState.transparencyFraction(currentOpacity)
+    val transparencyPct = LauncherSettingsState.transparencyPercent(currentOpacity)
+    val presets = listOf(0.0f, 0.25f, 0.50f, 0.75f, 0.90f)
+    val glowPrimary = MaterialTheme.colorScheme.primary
+    val glowSecondary = MaterialTheme.colorScheme.secondary
+
+    Column(modifier = Modifier.padding(20.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Opacity,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_card_transparency_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_card_transparency_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    text = "$transparencyPct%",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .testTag("card_transparency_value_badge")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.background)
+                .drawBehind {
+                    val radius = size.maxDimension * 0.7f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowPrimary.copy(alpha = 0.35f), Color.Transparent),
+                            center = Offset(size.width * 0.2f, size.height * 0.35f),
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = Offset(size.width * 0.2f, size.height * 0.35f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowSecondary.copy(alpha = 0.30f), Color.Transparent),
+                            center = Offset(size.width * 0.85f, size.height * 0.7f),
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = Offset(size.width * 0.85f, size.height * 0.7f)
+                    )
+                }
+                .padding(12.dp)
+        ) {
+            Surface(
+                color = effectiveCardSurfaceColor(
+                    baseColor = MaterialTheme.colorScheme.surface,
+                    cardOpacity = currentOpacity
+                ),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.card_transparency_preview_title),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.card_transparency_preview_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "$transparencyPct%",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Slider(
+            value = transparencyFraction,
+            onValueChange = { frac ->
+                onOpacityChanged(LauncherSettingsState.opacityFromTransparency(frac), false)
+            },
+            onValueChangeFinished = {
+                val snapped = (transparencyFraction * 20f).roundToInt() / 20f
+                onOpacityChanged(LauncherSettingsState.opacityFromTransparency(snapped), true)
+            },
+            valueRange = 0f..1f,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("card_transparency_slider")
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            presets.forEach { presetFrac ->
+                val presetPct = (presetFrac * 100f).roundToInt()
+                val selected = abs(transparencyFraction - presetFrac) < 0.03f
+                Surface(
+                    onClick = {
+                        onOpacityChanged(LauncherSettingsState.opacityFromTransparency(presetFrac), true)
+                    },
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("card_transparency_chip_$presetPct")
                 ) {
                     Text(
                         text = "$presetPct%",

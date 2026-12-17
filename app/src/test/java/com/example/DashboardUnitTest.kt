@@ -12,8 +12,8 @@ import com.example.launcher.LocationRepository
 import com.example.launcher.LyricLine
 import com.example.launcher.LyricsRepository
 import com.example.launcher.MapTileRepository
-import com.example.launcher.MapTileStyle
 import com.example.launcher.OdometerDisplayMode
+import com.example.launcher.PhotoRepository
 import com.example.launcher.VeloLinkPacket
 import com.example.launcher.VeloLinkProtocol
 import com.example.launcher.VeloNotificationBridge
@@ -30,29 +30,32 @@ import org.junit.Test
 class DashboardUnitTest {
 
     @Test
-    fun `card layout solver keeps all 6 default cards non overlapping and blocks collisions`() {
+    fun `card layout solver keeps all 9 default cards non overlapping and blocks collisions`() {
         val availW = 1000f
         val availH = 500f
-        val minW = 220f
+        val minW = 210f
         val minH = 140f
         val gap = 12f
 
         val defaultBounds = CardLayoutSolver.DEFAULT_LAYOUTS.values.map {
             CardLayoutSolver.toBoundsPx(it, availW, availH, minW, minH)
         }
-        assertEquals(6, defaultBounds.size)
+        assertEquals(9, defaultBounds.size)
         assertFalse(CardLayoutSolver.hasAnyOverlap(defaultBounds, gap))
 
         val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
         val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
         val maps = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_MAPS, availW, availH, minW, minH)
+        val notifications = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_NOTIFICATIONS, availW, availH, minW, minH)
+        val phoneBattery = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHONE_BATTERY, availW, availH, minW, minH)
         val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
         val weather = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_WEATHER, availW, availH, minW, minH)
         val clock = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_CLOCK, availW, availH, minW, minH)
+        val photos = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHOTOS, availW, availH, minW, minH)
 
         val movedRight = CardLayoutSolver.moveWithoutOverlap(
             moving = player,
-            others = listOf(odo, maps, eq, weather, clock),
+            others = listOf(odo, maps, notifications, phoneBattery, eq, weather, clock, photos),
             dragDx = 200f,
             dragDy = 0f,
             availW = availW,
@@ -61,6 +64,7 @@ class DashboardUnitTest {
         )
         assertFalse(CardLayoutSolver.overlaps(movedRight, odo, gap))
         assertFalse(CardLayoutSolver.overlaps(movedRight, maps, gap))
+        assertFalse(CardLayoutSolver.overlaps(movedRight, notifications, gap))
         assertTrue(movedRight.right <= odo.left - gap + 0.5f)
     }
 
@@ -99,9 +103,12 @@ class DashboardUnitTest {
             showPlayerCard = true,
             showMapsCard = false,
             showOdometerCard = true,
+            showNotificationsCard = false,
+            showPhoneBatteryCard = false,
             showEqualizerCard = false,
             showClockCard = false,
-            showWeatherCard = true
+            showWeatherCard = true,
+            showPhotosCard = false
         )
         assertEquals(
             listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER, DashboardCard.WEATHER),
@@ -109,6 +116,7 @@ class DashboardUnitTest {
         )
         assertTrue(customSettings.isCardVisible(DashboardCard.WEATHER))
         assertFalse(customSettings.isCardVisible(DashboardCard.CLOCK))
+        assertFalse(customSettings.isCardVisible(DashboardCard.PHONE_BATTERY))
 
         val bassBands = CarEqualizerRepository.computePresetBands(
             preset = EqualizerPreset.BASS,
@@ -171,14 +179,50 @@ class DashboardUnitTest {
         assertEquals("Ana López", decodedChat.sender)
         assertEquals("¿Ya vas llegando?", decodedChat.message)
 
+        val fbChat = VeloLinkPacket.ChatNotification(
+            id = "fb-1",
+            app = ChatAppType.FACEBOOK,
+            sender = "Luis Pérez",
+            message = "Comentó tu foto",
+            timestampMs = 223456L
+        )
+        val decodedFb = VeloLinkProtocol.decode(VeloLinkProtocol.encode(fbChat)) as? VeloLinkPacket.ChatNotification
+        assertEquals(ChatAppType.FACEBOOK, decodedFb!!.app)
+
+        val fbLiteChat = VeloLinkPacket.ChatNotification(
+            id = "fbl-1",
+            app = ChatAppType.FACEBOOK_LITE,
+            sender = "Marta",
+            message = "Te mencionó en una publicación",
+            timestampMs = 323456L
+        )
+        val decodedFbLite = VeloLinkProtocol.decode(VeloLinkProtocol.encode(fbLiteChat)) as? VeloLinkPacket.ChatNotification
+        assertEquals(ChatAppType.FACEBOOK_LITE, decodedFbLite!!.app)
+
         val cmd = VeloLinkPacket.RemoteCommand(action = VeloLinkProtocol.ACTION_SEEK, valueMs = 95_000L)
         val decodedCmd = VeloLinkProtocol.decode(VeloLinkProtocol.encode(cmd)) as? VeloLinkPacket.RemoteCommand
         assertNotNull(decodedCmd)
         assertEquals(VeloLinkProtocol.ACTION_SEEK, decodedCmd!!.action)
         assertEquals(95_000L, decodedCmd.valueMs)
 
+        val bat = VeloLinkPacket.BatteryUpdate(
+            percent = 84,
+            isCharging = true,
+            pluggedSource = "ac",
+            temperatureC = 32.4f,
+            timestampMs = 999_000L
+        )
+        val decodedBat = VeloLinkProtocol.decode(VeloLinkProtocol.encode(bat)) as? VeloLinkPacket.BatteryUpdate
+        assertNotNull(decodedBat)
+        assertEquals(84, decodedBat!!.percent)
+        assertTrue(decodedBat.isCharging)
+        assertEquals("ac", decodedBat.pluggedSource)
+        assertEquals(32.4f, decodedBat.temperatureC, 0.15f)
+        assertEquals(999_000L, decodedBat.timestampMs)
+
         assertNull(VeloLinkProtocol.decode("not json"))
         assertNull(VeloLinkProtocol.decode("{\"t\":\"gps\",\"lat\":199.0,\"lon\":0.0}"))
+        assertNull(VeloLinkProtocol.decode("{\"t\":\"bat\",\"pct\":150,\"chg\":false}"))
     }
 
     @Test
@@ -187,13 +231,22 @@ class DashboardUnitTest {
         assertEquals(ChatAppType.WHATSAPP, ChatAppType.fromPackage("com.whatsapp"))
         assertEquals(ChatAppType.WHATSAPP, ChatAppType.fromPackage("com.whatsapp.w4b"))
         assertEquals(ChatAppType.MESSENGER, ChatAppType.fromPackage("com.facebook.orca"))
+        assertEquals(ChatAppType.MESSENGER, ChatAppType.fromPackage("com.facebook.mlite"))
+        assertEquals(ChatAppType.FACEBOOK, ChatAppType.fromPackage("com.facebook.katana"))
+        assertEquals(ChatAppType.FACEBOOK_LITE, ChatAppType.fromPackage("com.facebook.lite"))
+        assertEquals(ChatAppType.FACEBOOK, ChatAppType.fromKey("facebook"))
+        assertEquals(ChatAppType.FACEBOOK_LITE, ChatAppType.fromKey("facebook_lite"))
         assertNull(ChatAppType.fromPackage("com.android.systemui"))
 
         assertFalse(VeloNotificationBridge.shouldAcceptMessage("WhatsApp", "Buscando mensajes...", false))
         assertFalse(VeloNotificationBridge.shouldAcceptMessage("Ana", "Hola", true))
         assertTrue(VeloNotificationBridge.shouldAcceptMessage("Ana", "Nos vemos a las 8", false))
+        assertFalse(VeloNotificationBridge.shouldAcceptNotification("Facebook", "Facebook está ejecutándose", isGroupSummary = false))
+        assertFalse(VeloNotificationBridge.shouldAcceptNotification("Facebook", "En curso", isGroupSummary = false, isOngoing = true))
+        assertFalse(VeloNotificationBridge.shouldAcceptNotification("Facebook", "3 nuevos mensajes", isGroupSummary = true, hasDetailedSummaryLines = true))
+        assertTrue(VeloNotificationBridge.shouldAcceptNotification("Carlos", "Te etiquetó en un video", isGroupSummary = true, hasDetailedSummaryLines = true))
 
-        // Duplicate within 3s should be suppressed
+        // Duplicate within 10s should be suppressed
         VeloNotificationBridge.pushFromPhoneBridge(
             CarChatNotification("n1", ChatAppType.WHATSAPP, "Carlos", "En camino", 10_000L)
         )
@@ -202,10 +255,10 @@ class DashboardUnitTest {
         )
         assertEquals(1, VeloNotificationBridge.notifications.value.size)
 
-        // Bounded RAM cap of 12 notifications
+        // Bounded RAM cap of 12 notifications (spaced > 10s apart)
         for (idx in 1..15) {
             VeloNotificationBridge.pushFromPhoneBridge(
-                CarChatNotification("msg_$idx", ChatAppType.MESSENGER, "Contacto $idx", "Mensaje $idx", 20_000L + idx * 4_000L)
+                CarChatNotification("msg_$idx", ChatAppType.MESSENGER, "Contacto $idx", "Mensaje $idx", 20_000L + idx * 12_000L)
             )
         }
         assertEquals(12, VeloNotificationBridge.notifications.value.size)
@@ -228,19 +281,24 @@ class DashboardUnitTest {
     }
 
     @Test
-    fun `map tile urls use keyless openstreetmap and arcgis providers`() {
-        val darkUrl = MapTileRepository.buildTileUrl(MapTileStyle.STREET_DARK, 14, 3678, 7291)
-        val lightUrl = MapTileRepository.buildTileUrl(MapTileStyle.STREET_LIGHT, 14, 3678, 7291)
-        val satUrl = MapTileRepository.buildTileUrl(MapTileStyle.SATELLITE, 14, 3678, 7291)
-        val fallbackUrl = MapTileRepository.buildFallbackTileUrl(MapTileStyle.STREET_DARK, 14, 3678, 7291)
+    fun `photo repository interval clamping formatting index wrapping and list serialization work cleanly`() {
+        assertEquals(PhotoRepository.MIN_INTERVAL_SECONDS, PhotoRepository.clampIntervalSeconds(1))
+        assertEquals(45, PhotoRepository.clampIntervalSeconds(45))
+        assertEquals(PhotoRepository.MAX_INTERVAL_SECONDS, PhotoRepository.clampIntervalSeconds(9999))
 
-        assertTrue(darkUrl.contains("tile.openstreetmap.org"))
-        assertTrue(lightUrl.contains("tile.openstreetmap.org"))
-        assertTrue(satUrl.contains("arcgisonline.com"))
-        assertNotNull(fallbackUrl)
-        assertTrue(fallbackUrl!!.contains("arcgisonline.com"))
-        assertFalse(darkUrl.contains("cartocdn"))
-        assertFalse(lightUrl.contains("cartocdn"))
+        assertEquals("10s", PhotoRepository.formatIntervalLabel(10))
+        assertEquals("1m", PhotoRepository.formatIntervalLabel(60))
+        assertEquals("1m 30s", PhotoRepository.formatIntervalLabel(90))
+
+        assertEquals(0, PhotoRepository.nextPhotoIndex(0, 0))
+        assertEquals(0, PhotoRepository.nextPhotoIndex(0, 1))
+        assertEquals(1, PhotoRepository.nextPhotoIndex(0, 3))
+        assertEquals(0, PhotoRepository.nextPhotoIndex(2, 3))
+
+        val encoded = PhotoRepository.serializePhotoList(listOf(" /a.jpg ", "/b.jpg", "/a.jpg", ""))
+        assertEquals("/a.jpg|/b.jpg", encoded)
+        assertEquals(listOf("/a.jpg", "/b.jpg"), PhotoRepository.parseStoredPhotoList(encoded))
+        assertTrue(PhotoRepository.parseStoredPhotoList("   ").isEmpty())
     }
 
     @Test
@@ -268,7 +326,7 @@ class DashboardUnitTest {
     fun `card drag moves freely across cards and only accepts drop in free space`() {
         val availW = 1000f
         val availH = 500f
-        val minW = 220f
+        val minW = 210f
         val minH = 140f
         val gap = 12f
 
@@ -276,20 +334,20 @@ class DashboardUnitTest {
         val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
         val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
         val weather = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_WEATHER, availW, availH, minW, minH)
-        // Notice top-right (MAPS slot) is free!
+        // Notice top-right slot (MAPS) is free! (odo is at x=345..655, top-right is x=690..1000)
         val others = listOf(odo, eq, weather)
 
-        // Dragging right by 350px crosses over the odometer (which starts around x=340)
-        val overOdo = CardLayoutSolver.moveFreelyInBounds(player, dragDx = 350f, dragDy = 0f, availW = availW, availH = availH)
-        assertEquals(350f, overOdo.left, 0.5f)
+        // Dragging right by 360px crosses over the odometer (which spans x=345..655)
+        val overOdo = CardLayoutSolver.moveFreelyInBounds(player, dragDx = 360f, dragDy = 0f, availW = availW, availH = availH)
+        assertEquals(360f, overOdo.left, 0.5f)
         // Dropping directly on top of the odometer is blocked -> null (caller reverts to origin)
         assertNull(CardLayoutSolver.findValidDropNear(overOdo, others, availW, availH, gap))
 
-        // Continuing across into the empty top-right slot succeeds and stays there
+        // Continuing across into the empty top-right space succeeds and stays there
         val intoEmptyTopRight = CardLayoutSolver.moveFreelyInBounds(overOdo, dragDx = 330f, dragDy = 0f, availW = availW, availH = availH)
         val validDrop = CardLayoutSolver.findValidDropNear(intoEmptyTopRight, others, availW, availH, gap)
         assertNotNull(validDrop)
-        assertTrue(validDrop!!.left >= 670f)
+        assertTrue(validDrop!!.left >= 667f)
     }
 
     @Test
@@ -371,5 +429,21 @@ class DashboardUnitTest {
         assertEquals(4820.0, route.distanceMeters, 0.1)
         assertEquals(540.0, route.durationSeconds, 0.1)
         assertNull(MapTileRepository.parseGoogleDirectionsJson("""{"routes":[],"status":"ZERO_RESULTS"}"""))
+    }
+
+    @Test
+    fun `card opacity clamping and transparency conversions work cleanly`() {
+        assertEquals(1.0f, LauncherSettingsState.clampCardOpacity(1.6f), 0.0001f)
+        assertEquals(0.0f, LauncherSettingsState.clampCardOpacity(-0.4f), 0.0001f)
+        assertEquals(0.45f, LauncherSettingsState.clampCardOpacity(0.45f), 0.0001f)
+
+        assertEquals(0, LauncherSettingsState.transparencyPercent(1.0f))
+        assertEquals(25, LauncherSettingsState.transparencyPercent(0.75f))
+        assertEquals(75, LauncherSettingsState.transparencyPercent(0.25f))
+        assertEquals(100, LauncherSettingsState.transparencyPercent(0.0f))
+
+        assertEquals(0.25f, LauncherSettingsState.opacityFromTransparency(0.75f), 0.0001f)
+        assertEquals(1.0f, LauncherSettingsState.opacityFromTransparency(-0.2f), 0.0001f)
+        assertEquals(0.0f, LauncherSettingsState.opacityFromTransparency(1.5f), 0.0001f)
     }
 }

@@ -35,6 +35,14 @@ sealed interface VeloLinkPacket {
         val action: String,
         val valueMs: Long = 0L
     ) : VeloLinkPacket
+
+    data class BatteryUpdate(
+        val percent: Int,
+        val isCharging: Boolean,
+        val pluggedSource: String,
+        val temperatureC: Float,
+        val timestampMs: Long
+    ) : VeloLinkPacket
 }
 
 /**
@@ -93,6 +101,16 @@ object VeloLinkProtocol {
             append(",\"val\":").append(packet.valueMs)
             append('}')
         }
+
+        is VeloLinkPacket.BatteryUpdate -> buildString(96) {
+            append("{\"t\":\"bat\"")
+            append(",\"pct\":").append(packet.percent.coerceIn(0, 100))
+            append(",\"chg\":").append(packet.isCharging)
+            appendStringField("src", packet.pluggedSource)
+            append(",\"tmp\":").append(String.format(Locale.US, "%.1f", packet.temperatureC))
+            append(",\"ts\":").append(packet.timestampMs)
+            append('}')
+        }
     }
 
     fun decode(line: String): VeloLinkPacket? {
@@ -142,6 +160,18 @@ object VeloLinkProtocol {
                 VeloLinkPacket.RemoteCommand(
                     action = action,
                     valueMs = fields["val"]?.toLongOrNull() ?: 0L
+                )
+            }
+
+            "bat" -> {
+                val pct = fields["pct"]?.toIntOrNull() ?: return null
+                if (pct !in 0..100) return null
+                VeloLinkPacket.BatteryUpdate(
+                    percent = pct,
+                    isCharging = fields["chg"] == "true",
+                    pluggedSource = fields["src"].orEmpty().ifBlank { "none" },
+                    temperatureC = fields["tmp"]?.toFloatOrNull() ?: 0f,
+                    timestampMs = fields["ts"]?.toLongOrNull() ?: 0L
                 )
             }
 

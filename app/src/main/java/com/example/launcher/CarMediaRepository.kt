@@ -208,6 +208,10 @@ class CarMediaRepository(private val context: Context) {
             return
         }
 
+        runCatching {
+            android.service.notification.NotificationListenerService.requestRebind(listenerComponent)
+        }
+
         registerSessionListenerIfNeeded()
         val controllers = runCatching {
             manager.getActiveSessions(listenerComponent)

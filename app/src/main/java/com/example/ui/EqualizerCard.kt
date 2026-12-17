@@ -80,6 +80,7 @@ import com.example.R
 import com.example.launcher.CarEqualizerRepository
 import com.example.launcher.CarEqualizerUiState
 import com.example.launcher.EqualizerPreset
+import com.example.ui.theme.effectiveCardSurfaceColor
 import kotlin.math.roundToInt
 
 @Composable
@@ -111,6 +112,7 @@ fun EqualizerCard(
     onResetLayout: () -> Unit,
     onRemoveCard: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
+    cardOpacity: Float = 1f,
     isDropBlocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -164,7 +166,11 @@ fun EqualizerCard(
     val currentPreset = EqualizerPreset.fromId(eqState.presetId)
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = effectiveCardSurfaceColor(
+            baseColor = MaterialTheme.colorScheme.surface,
+            cardOpacity = cardOpacity,
+            isMaximized = isMaximized
+        ),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(
             width = if (isMoving || isResizing) 2.dp else if (isNeonAccent) 1.5.dp else 1.dp,

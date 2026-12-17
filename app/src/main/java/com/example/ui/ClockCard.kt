@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.theme.effectiveCardSurfaceColor
+import com.example.ui.theme.effectiveInnerSurfaceColor
 import kotlin.math.roundToInt
 
 @Composable
@@ -77,6 +79,7 @@ fun ClockCard(
     onEndResize: () -> Unit,
     onResetLayout: () -> Unit,
     onRemoveCard: () -> Unit,
+    cardOpacity: Float = 1f,
     isDropBlocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -128,7 +131,11 @@ fun ClockCard(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = effectiveCardSurfaceColor(
+            baseColor = MaterialTheme.colorScheme.surface,
+            cardOpacity = cardOpacity,
+            isMaximized = isMaximized
+        ),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(
             width = if (isMoving || isResizing) 2.dp else if (isNeonAccent) 1.5.dp else 1.dp,

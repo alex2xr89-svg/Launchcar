@@ -35,22 +35,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.launcher.AppEntry
 import com.example.launcher.LauncherViewModel
 import com.example.ui.AppActionSheet
 import com.example.ui.AppDrawerScreen
 import com.example.ui.BottomTaskbar
+import com.example.ui.CarChatBannerCard
+import com.example.ui.CarMessagesInboxOverlay
+import com.example.ui.CardTransparencyQuickBar
 import com.example.ui.HomeScreen
 import com.example.ui.SettingsScreen
 import com.example.ui.theme.LauncherThemeMode
 import com.example.ui.theme.VeloLauncherTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -144,6 +151,7 @@ private fun VeloLauncherRoot(
 
     var showSettings by remember { mutableStateOf(false) }
     var showMessagesOverlay by remember { mutableStateOf(false) }
+    var showTransparencyBar by remember { mutableStateOf(false) }
     var selectedAppForSheet by remember { mutableStateOf<AppEntry?>(null) }
     var focusSearchTrigger by remember { mutableIntStateOf(0) }
     var isCardGesturing by remember { mutableStateOf(false) }
@@ -174,8 +182,23 @@ private fun VeloLauncherRoot(
         }
     }
 
-    // Pressing Back on the App Drawer returns smoothly to Home (page 0)
-    BackHandler(enabled = !showSettings && pagerState.currentPage != 0) {
+    LaunchedEffect(uiState.activeChatBanner?.id) {
+        if (uiState.activeChatBanner != null) {
+            delay(7000L)
+            viewModel.dismissChatBanner()
+        }
+    }
+
+    // Pressing Back on the Messages Overlay, Transparency Bar, or App Drawer returns smoothly
+    BackHandler(enabled = showMessagesOverlay) {
+        showMessagesOverlay = false
+    }
+
+    BackHandler(enabled = showTransparencyBar && !showMessagesOverlay && !showSettings) {
+        showTransparencyBar = false
+    }
+
+    BackHandler(enabled = !showSettings && !showMessagesOverlay && !showTransparencyBar && pagerState.currentPage != 0) {
         viewModel.clearSearch()
         coroutineScope.launch {
             pagerState.animateScrollToPage(0)
@@ -231,8 +254,6 @@ private fun VeloLauncherRoot(
                             onOpenExternalNavigation = viewModel::openExternalNavigation,
                             onSaveMapsLayout = viewModel::saveMapsCardLayout,
                             onResetMapsLayout = viewModel::resetMapsCardLayout,
-                            getCachedMapTile = viewModel::getCachedMapTile,
-                            loadMapTile = viewModel::loadMapTile,
                             onResetTripOdometer = viewModel::resetTripOdometer,
                             onSaveOdometerLayout = viewModel::saveOdometerCardLayout,
                             onResetOdometerLayout = viewModel::resetOdometerCardLayout,
@@ -248,13 +269,25 @@ private fun VeloLauncherRoot(
                             onSaveWeatherLayout = viewModel::saveWeatherCardLayout,
                             onResetWeatherLayout = viewModel::resetWeatherCardLayout,
                             onRefreshWeather = viewModel::refreshWeather,
+                            onAddPhotos = viewModel::addPhotosFromPicker,
+                            onNextPhoto = viewModel::advancePhoto,
+                            onTogglePhotosPaused = viewModel::togglePhotosPaused,
+                            onSetPhotoIntervalSeconds = viewModel::setPhotoIntervalSeconds,
+                            onRemoveCurrentPhoto = viewModel::removeCurrentPhoto,
+                            onClearAllPhotos = viewModel::clearAllPhotos,
+                            onSavePhotosLayout = viewModel::savePhotosCardLayout,
+                            onResetPhotosLayout = viewModel::resetPhotosCardLayout,
+                            onSaveNotificationsLayout = viewModel::saveNotificationsCardLayout,
+                            onResetNotificationsLayout = viewModel::resetNotificationsCardLayout,
+                            onSavePhoneBatteryLayout = viewModel::savePhoneBatteryCardLayout,
+                            onResetPhoneBatteryLayout = viewModel::resetPhoneBatteryCardLayout,
+                            onOpenChatApp = viewModel::openChatApp,
+                            onClearChatNotifications = viewModel::clearChatNotifications,
                             onSaveEqualizerLayout = viewModel::saveEqualizerCardLayout,
                             onResetEqualizerLayout = viewModel::resetEqualizerCardLayout,
                             onRemoveCard = { card -> viewModel.setCardVisible(card, false) },
                             showMessagesOverlay = showMessagesOverlay,
                             onToggleMessagesOverlay = { showMessagesOverlay = it },
-                            onDismissChatBanner = viewModel::dismissChatBanner,
-                            onClearChatNotifications = viewModel::clearChatNotifications,
                             onOpenSettings = { showSettings = true },
                             onGestureLockChanged = { isCardGesturing = it }
                         )
@@ -288,21 +321,26 @@ private fun VeloLauncherRoot(
                     currentPage = pagerState.currentPage,
                     clockText = uiState.clockText,
                     unreadMessageCount = uiState.chatNotifications.size,
+                    isTransparencyBarOpen = showTransparencyBar,
+                    isTranslucentCardsActive = uiState.settings.cardOpacity < 0.99f,
                     loadIcon = viewModel::getAppIcon,
                     onSelectHome = {
                         viewModel.clearSearch()
                         coroutineScope.launch { pagerState.animateScrollToPage(0) }
                     },
                     onSelectDrawer = {
+                        showTransparencyBar = false
                         coroutineScope.launch { pagerState.animateScrollToPage(1) }
                     },
                     onOpenSearch = {
+                        showTransparencyBar = false
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(1)
                             focusSearchTrigger += 1
                         }
                     },
                     onOpenMessages = {
+                        showTransparencyBar = false
                         coroutineScope.launch {
                             if (pagerState.currentPage != 0) {
                                 pagerState.animateScrollToPage(0)
@@ -310,16 +348,68 @@ private fun VeloLauncherRoot(
                             showMessagesOverlay = !showMessagesOverlay
                         }
                     },
-                    onOpenSettings = { showSettings = true },
+                    onOpenTransparency = {
+                        showMessagesOverlay = false
+                        coroutineScope.launch {
+                            if (pagerState.currentPage != 0) {
+                                pagerState.animateScrollToPage(0)
+                            }
+                            showTransparencyBar = !showTransparencyBar
+                        }
+                    },
+                    onOpenSettings = {
+                        showTransparencyBar = false
+                        showSettings = true
+                    },
                     onLaunchApp = { app -> viewModel.launchApp(app) },
                     onAppLongClick = { app -> selectedAppForSheet = app }
+                )
+            }
+
+            val banner = uiState.activeChatBanner
+            AnimatedVisibility(
+                visible = banner != null && !showMessagesOverlay && !showSettings,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(20f)
+            ) {
+                if (banner != null) {
+                    CarChatBannerCard(
+                        notification = banner,
+                        onClick = {
+                            viewModel.dismissChatBanner()
+                            showMessagesOverlay = true
+                        },
+                        onDismiss = viewModel::dismissChatBanner
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showMessagesOverlay && !showSettings,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(25f)
+            ) {
+                CarMessagesInboxOverlay(
+                    notifications = uiState.chatNotifications,
+                    hasNotificationAccess = uiState.hasLocalNotificationAccess,
+                    onClose = { showMessagesOverlay = false },
+                    onClearAll = viewModel::clearChatNotifications,
+                    onGrantAccess = { viewModel.openNotificationAccessSettings() },
+                    onOpenChatApp = viewModel::openChatApp
                 )
             }
 
             AnimatedVisibility(
                 visible = showSettings,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 }),
-                exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 8 })
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 8 }),
+                modifier = Modifier.zIndex(30f)
             ) {
                 SettingsScreen(
                     uiState = uiState,
@@ -338,6 +428,7 @@ private fun VeloLauncherRoot(
                     onSetUse24HourClock = viewModel::setUse24HourClock,
                     onSetCardVisible = viewModel::setCardVisible,
                     onSetOdometerDisplayMode = viewModel::setOdometerDisplayMode,
+                    onSetCardOpacity = viewModel::setCardOpacity,
                     onResetAllCardsAndLayouts = viewModel::resetAllCardsAndLayouts,
                     onSetCompanionRole = viewModel::setCompanionRole,
                     onSetCompanionWifiHost = viewModel::setCompanionWifiHost,
@@ -346,6 +437,23 @@ private fun VeloLauncherRoot(
                     onRefreshCompanionBridge = viewModel::refreshCompanionBridge,
                     onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
                     onUnhideApp = viewModel::unhideApp
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showTransparencyBar && !showMessagesOverlay && !showSettings,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(bottom = 52.dp)
+                    .zIndex(22f)
+            ) {
+                CardTransparencyQuickBar(
+                    cardOpacity = uiState.settings.cardOpacity,
+                    onOpacityChanged = viewModel::setCardOpacity,
+                    onClose = { showTransparencyBar = false }
                 )
             }
         }

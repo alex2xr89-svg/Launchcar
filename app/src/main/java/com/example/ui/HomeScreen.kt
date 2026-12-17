@@ -85,7 +85,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
@@ -111,11 +113,11 @@ import com.example.launcher.CarMediaRepository
 import com.example.launcher.ChatAppType
 import com.example.launcher.EqualizerPreset
 import com.example.launcher.LauncherUiState
-import com.example.launcher.MapTileStyle
 import com.example.launcher.MediaPlayerUiState
 import com.example.launcher.MediaTransportSource
 import com.example.launcher.OdometerDisplayMode
 import com.example.ui.theme.LauncherThemeMode
+import com.example.ui.theme.effectiveCardSurfaceColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
@@ -146,8 +148,6 @@ fun HomeScreen(
     onOpenExternalNavigation: () -> Unit,
     onSaveMapsLayout: (Float, Float, Float, Float) -> Unit,
     onResetMapsLayout: () -> Unit,
-    getCachedMapTile: (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
-    loadMapTile: suspend (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
     onResetTripOdometer: () -> Unit,
     onSaveOdometerLayout: (Float, Float, Float, Float) -> Unit,
     onResetOdometerLayout: () -> Unit,
@@ -165,11 +165,23 @@ fun HomeScreen(
     onSaveWeatherLayout: (Float, Float, Float, Float) -> Unit,
     onResetWeatherLayout: () -> Unit,
     onRefreshWeather: () -> Unit,
+    onAddPhotos: (List<android.net.Uri>) -> Unit,
+    onNextPhoto: () -> Unit,
+    onTogglePhotosPaused: () -> Unit,
+    onSetPhotoIntervalSeconds: (Int) -> Unit,
+    onRemoveCurrentPhoto: () -> Unit,
+    onClearAllPhotos: () -> Unit,
+    onSavePhotosLayout: (Float, Float, Float, Float) -> Unit,
+    onResetPhotosLayout: () -> Unit,
+    onSaveNotificationsLayout: (Float, Float, Float, Float) -> Unit,
+    onResetNotificationsLayout: () -> Unit,
+    onSavePhoneBatteryLayout: (Float, Float, Float, Float) -> Unit,
+    onResetPhoneBatteryLayout: () -> Unit,
+    onOpenChatApp: (ChatAppType) -> Boolean,
+    onClearChatNotifications: () -> Unit,
     onRemoveCard: (DashboardCard) -> Unit,
     showMessagesOverlay: Boolean,
     onToggleMessagesOverlay: (Boolean) -> Unit,
-    onDismissChatBanner: () -> Unit,
-    onClearChatNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -189,9 +201,12 @@ fun HomeScreen(
     var cardOrder by remember {
         mutableStateOf(
             listOf(
+                DashboardCard.PHOTOS,
                 DashboardCard.CLOCK,
                 DashboardCard.WEATHER,
                 DashboardCard.EQUALIZER,
+                DashboardCard.PHONE_BATTERY,
+                DashboardCard.NOTIFICATIONS,
                 DashboardCard.MAPS,
                 DashboardCard.ODOMETER,
                 DashboardCard.PLAYER
@@ -250,6 +265,18 @@ fun HomeScreen(
                 layout.posXFraction,
                 layout.posYFraction
             )
+            DashboardCard.NOTIFICATIONS -> onSaveNotificationsLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
+            DashboardCard.PHONE_BATTERY -> onSavePhoneBatteryLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
             DashboardCard.EQUALIZER -> onSaveEqualizerLayout(
                 layout.widthFraction,
                 layout.heightFraction,
@@ -268,15 +295,24 @@ fun HomeScreen(
                 layout.posXFraction,
                 layout.posYFraction
             )
+            DashboardCard.PHOTOS -> onSavePhotosLayout(
+                layout.widthFraction,
+                layout.heightFraction,
+                layout.posXFraction,
+                layout.posYFraction
+            )
         }
     }
 
     val isPlayerMaximized = maximizedCard == DashboardCard.PLAYER
     val isMapsMaximized = maximizedCard == DashboardCard.MAPS
     val isOdometerMaximized = maximizedCard == DashboardCard.ODOMETER
+    val isNotificationsMaximized = maximizedCard == DashboardCard.NOTIFICATIONS
+    val isPhoneBatteryMaximized = maximizedCard == DashboardCard.PHONE_BATTERY
     val isEqualizerMaximized = maximizedCard == DashboardCard.EQUALIZER
     val isClockMaximized = maximizedCard == DashboardCard.CLOCK
     val isWeatherMaximized = maximizedCard == DashboardCard.WEATHER
+    val isPhotosMaximized = maximizedCard == DashboardCard.PHOTOS
     val isPlayerMoving = movingCard == DashboardCard.PLAYER
     val isPlayerResizing = resizingCard == DashboardCard.PLAYER
 
@@ -289,9 +325,8 @@ fun HomeScreen(
         )
     }
 
-    BackHandler(enabled = showMessagesOverlay || maximizedCard != null || showInlineLyrics) {
+    BackHandler(enabled = !showMessagesOverlay && (maximizedCard != null || showInlineLyrics)) {
         when {
-            showMessagesOverlay -> onToggleMessagesOverlay(false)
             showInlineLyrics -> showInlineLyrics = false
             maximizedCard != null -> maximizedCard = null
         }
@@ -302,14 +337,6 @@ fun HomeScreen(
             onLoadLyrics(false)
         } else {
             onClearLyrics()
-        }
-    }
-
-    // Auto-dismiss incoming WhatsApp/Messenger head-unit banner after 7s
-    LaunchedEffect(uiState.activeChatBanner?.id) {
-        if (uiState.activeChatBanner != null) {
-            delay(7000L)
-            onDismissChatBanner()
         }
     }
 
@@ -341,10 +368,42 @@ fun HomeScreen(
         label = "outerPadV"
     )
 
+    val backdropPrimary = MaterialTheme.colorScheme.primary
+    val backdropSecondary = MaterialTheme.colorScheme.secondary
+    val isLightBackdrop = uiState.settings.themeMode == LauncherThemeMode.LIGHT
+    val cardOpacity = uiState.settings.cardOpacity
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                val glowRadius = size.maxDimension * 0.65f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            backdropPrimary.copy(alpha = if (isLightBackdrop) 0.16f else 0.18f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.16f, size.height * 0.22f),
+                        radius = glowRadius
+                    ),
+                    radius = glowRadius,
+                    center = Offset(size.width * 0.16f, size.height * 0.22f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            backdropSecondary.copy(alpha = if (isLightBackdrop) 0.14f else 0.15f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.84f, size.height * 0.78f),
+                        radius = glowRadius
+                    ),
+                    radius = glowRadius,
+                    center = Offset(size.width * 0.84f, size.height * 0.78f)
+                )
+            }
             .statusBarsPadding()
             .padding(horizontal = outerPadH, vertical = outerPadV),
         contentAlignment = Alignment.TopStart
@@ -352,8 +411,8 @@ fun HomeScreen(
         val availWidth = maxWidth
         val availHeight = maxHeight
 
-        val minWidthDp = (availWidth * 0.24f).coerceAtLeast(160.dp).coerceAtMost(availWidth)
-        val minHeightDp = (availHeight * 0.24f).coerceAtLeast(110.dp).coerceAtMost(availHeight)
+        val minWidthDp = (availWidth * 0.16f).coerceAtLeast(108.dp).coerceAtMost(availWidth)
+        val minHeightDp = (availHeight * 0.18f).coerceAtLeast(88.dp).coerceAtMost(availHeight)
 
         val availWidthPx = with(density) { availWidth.toPx() }.coerceAtLeast(1f)
         val availHeightPx = with(density) { availHeight.toPx() }.coerceAtLeast(1f)
@@ -362,12 +421,16 @@ fun HomeScreen(
         val gapPx = with(density) { 10.dp.toPx() }
 
         LaunchedEffect(
+            uiState.hasLoadedSettings,
             uiState.settings.showPlayerCard,
             uiState.settings.showMapsCard,
             uiState.settings.showOdometerCard,
+            uiState.settings.showNotificationsCard,
+            uiState.settings.showPhoneBatteryCard,
             uiState.settings.showEqualizerCard,
             uiState.settings.showClockCard,
             uiState.settings.showWeatherCard,
+            uiState.settings.showPhotosCard,
             uiState.settings.playerWidthFraction,
             uiState.settings.playerHeightFraction,
             uiState.settings.playerPosXFraction,
@@ -380,6 +443,14 @@ fun HomeScreen(
             uiState.settings.odometerHeightFraction,
             uiState.settings.odometerPosXFraction,
             uiState.settings.odometerPosYFraction,
+            uiState.settings.notificationsWidthFraction,
+            uiState.settings.notificationsHeightFraction,
+            uiState.settings.notificationsPosXFraction,
+            uiState.settings.notificationsPosYFraction,
+            uiState.settings.phoneBatteryWidthFraction,
+            uiState.settings.phoneBatteryHeightFraction,
+            uiState.settings.phoneBatteryPosXFraction,
+            uiState.settings.phoneBatteryPosYFraction,
             uiState.settings.equalizerWidthFraction,
             uiState.settings.equalizerHeightFraction,
             uiState.settings.equalizerPosXFraction,
@@ -392,10 +463,14 @@ fun HomeScreen(
             uiState.settings.weatherHeightFraction,
             uiState.settings.weatherPosXFraction,
             uiState.settings.weatherPosYFraction,
+            uiState.settings.photosWidthFraction,
+            uiState.settings.photosHeightFraction,
+            uiState.settings.photosPosXFraction,
+            uiState.settings.photosPosYFraction,
             availWidthPx,
             availHeightPx
         ) {
-            if (movingCard == null && resizingCard == null && availWidthPx > 1f && availHeightPx > 1f) {
+            if (uiState.hasLoadedSettings && movingCard == null && resizingCard == null && availWidthPx > 1f && availHeightPx > 1f) {
                 val raw = mapOf(
                     DashboardCard.PLAYER to NormalizedCardLayout(
                         uiState.settings.playerWidthFraction,
@@ -415,6 +490,18 @@ fun HomeScreen(
                         uiState.settings.odometerPosXFraction,
                         uiState.settings.odometerPosYFraction
                     ),
+                    DashboardCard.NOTIFICATIONS to NormalizedCardLayout(
+                        uiState.settings.notificationsWidthFraction,
+                        uiState.settings.notificationsHeightFraction,
+                        uiState.settings.notificationsPosXFraction,
+                        uiState.settings.notificationsPosYFraction
+                    ),
+                    DashboardCard.PHONE_BATTERY to NormalizedCardLayout(
+                        uiState.settings.phoneBatteryWidthFraction,
+                        uiState.settings.phoneBatteryHeightFraction,
+                        uiState.settings.phoneBatteryPosXFraction,
+                        uiState.settings.phoneBatteryPosYFraction
+                    ),
                     DashboardCard.EQUALIZER to NormalizedCardLayout(
                         uiState.settings.equalizerWidthFraction,
                         uiState.settings.equalizerHeightFraction,
@@ -432,12 +519,14 @@ fun HomeScreen(
                         uiState.settings.weatherHeightFraction,
                         uiState.settings.weatherPosXFraction,
                         uiState.settings.weatherPosYFraction
+                    ),
+                    DashboardCard.PHOTOS to NormalizedCardLayout(
+                        uiState.settings.photosWidthFraction,
+                        uiState.settings.photosHeightFraction,
+                        uiState.settings.photosPosXFraction,
+                        uiState.settings.photosPosYFraction
                     )
                 )
-                val visibleRawBounds = visibleCards.map { card ->
-                    CardLayoutSolver.toBoundsPx(raw.getValue(card), availWidthPx, availHeightPx, minWidthPx, minHeightPx)
-                }
-                val hadOverlap = CardLayoutSolver.hasAnyOverlap(visibleRawBounds, gapPx)
                 val resolvedVisible = CardLayoutSolver.resolveAllNonOverlapping(
                     layouts = raw,
                     availW = availWidthPx,
@@ -448,9 +537,6 @@ fun HomeScreen(
                     visibleCards = visibleCards
                 )
                 activeLayouts = raw + resolvedVisible
-                if (hadOverlap) {
-                    resolvedVisible.forEach { (card, layout) -> saveLayoutFor(card, layout) }
-                }
             }
         }
 
@@ -608,9 +694,12 @@ fun HomeScreen(
                 DashboardCard.PLAYER -> onResetPlayerLayout()
                 DashboardCard.MAPS -> onResetMapsLayout()
                 DashboardCard.ODOMETER -> onResetOdometerLayout()
+                DashboardCard.NOTIFICATIONS -> onResetNotificationsLayout()
+                DashboardCard.PHONE_BATTERY -> onResetPhoneBatteryLayout()
                 DashboardCard.EQUALIZER -> onResetEqualizerLayout()
                 DashboardCard.CLOCK -> onResetClockLayout()
                 DashboardCard.WEATHER -> onResetWeatherLayout()
+                DashboardCard.PHOTOS -> onResetPhotosLayout()
             }
             resolvedVisible.forEach { (c, layout) ->
                 if (c != card) saveLayoutFor(c, layout)
@@ -652,13 +741,23 @@ fun HomeScreen(
         val playerZ = zIndexFor(DashboardCard.PLAYER)
         val mapsZ = zIndexFor(DashboardCard.MAPS)
         val odometerZ = zIndexFor(DashboardCard.ODOMETER)
+        val notificationsZ = zIndexFor(DashboardCard.NOTIFICATIONS)
+        val phoneBatteryZ = zIndexFor(DashboardCard.PHONE_BATTERY)
         val equalizerZ = zIndexFor(DashboardCard.EQUALIZER)
         val clockZ = zIndexFor(DashboardCard.CLOCK)
         val weatherZ = zIndexFor(DashboardCard.WEATHER)
+        val photosZ = zIndexFor(DashboardCard.PHOTOS)
+
+        if (!uiState.hasLoadedSettings) {
+            return@BoxWithConstraints
+        }
 
         if (visibleCards.isEmpty()) {
             Surface(
-                color = MaterialTheme.colorScheme.surface,
+                color = effectiveCardSurfaceColor(
+                    baseColor = MaterialTheme.colorScheme.surface,
+                    cardOpacity = cardOpacity
+                ),
                 shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
@@ -722,6 +821,7 @@ fun HomeScreen(
                 onEndResize = { endResize(DashboardCard.CLOCK) },
                 onResetLayout = { resetCard(DashboardCard.CLOCK) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.CLOCK) },
+                cardOpacity = cardOpacity,
                 isDropBlocked = movingCard == DashboardCard.CLOCK && isMovingDropBlocked,
                 modifier = Modifier.zIndex(clockZ)
             )
@@ -753,8 +853,46 @@ fun HomeScreen(
                 onResetLayout = { resetCard(DashboardCard.WEATHER) },
                 onRefreshWeather = onRefreshWeather,
                 onRemoveCard = { handleRemoveCard(DashboardCard.WEATHER) },
+                cardOpacity = cardOpacity,
                 isDropBlocked = movingCard == DashboardCard.WEATHER && isMovingDropBlocked,
                 modifier = Modifier.zIndex(weatherZ)
+            )
+        }
+
+        if (uiState.settings.showPhotosCard) {
+            PhotoCard(
+                photosState = uiState.photos,
+                layout = activeLayouts.getValue(DashboardCard.PHOTOS),
+                isMoving = movingCard == DashboardCard.PHOTOS,
+                isResizing = resizingCard == DashboardCard.PHOTOS,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isPhotosMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.PHOTOS)
+                    maximizedCard = if (maximize) DashboardCard.PHOTOS else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.PHOTOS) },
+                onAddPhotos = onAddPhotos,
+                onNextPhoto = onNextPhoto,
+                onTogglePaused = onTogglePhotosPaused,
+                onSetIntervalSeconds = onSetPhotoIntervalSeconds,
+                onRemoveCurrentPhoto = onRemoveCurrentPhoto,
+                onClearAllPhotos = onClearAllPhotos,
+                onStartMove = { startMove(DashboardCard.PHOTOS) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.PHOTOS, dx, dy) },
+                onEndMove = { endMove(DashboardCard.PHOTOS) },
+                onStartResize = { startResize(DashboardCard.PHOTOS) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.PHOTOS, dx, dy) },
+                onEndResize = { endResize(DashboardCard.PHOTOS) },
+                onResetLayout = { resetCard(DashboardCard.PHOTOS) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.PHOTOS) },
+                cardOpacity = cardOpacity,
+                isDropBlocked = movingCard == DashboardCard.PHOTOS && isMovingDropBlocked,
+                modifier = Modifier.zIndex(photosZ)
             )
         }
 
@@ -790,8 +928,7 @@ fun HomeScreen(
                 onResetLayout = { resetCard(DashboardCard.MAPS) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.MAPS) },
                 onGestureLockChanged = { locked -> isMapViewportGesturing = locked },
-                getCachedMapTile = getCachedMapTile,
-                loadMapTile = loadMapTile,
+                cardOpacity = cardOpacity,
                 isOccluded = (maximizedCard != null && maximizedCard != DashboardCard.MAPS) || showMessagesOverlay,
                 isDropBlocked = movingCard == DashboardCard.MAPS && isMovingDropBlocked,
                 modifier = Modifier.zIndex(mapsZ)
@@ -826,8 +963,82 @@ fun HomeScreen(
                 onEndResize = { endResize(DashboardCard.ODOMETER) },
                 onResetLayout = { resetCard(DashboardCard.ODOMETER) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.ODOMETER) },
+                cardOpacity = cardOpacity,
                 isDropBlocked = movingCard == DashboardCard.ODOMETER && isMovingDropBlocked,
                 modifier = Modifier.zIndex(odometerZ)
+            )
+        }
+
+        if (uiState.settings.showNotificationsCard) {
+            NotificationsCard(
+                notifications = uiState.chatNotifications,
+                hasLocalNotificationAccess = uiState.hasLocalNotificationAccess,
+                isBridgeConnected = uiState.companionBridge.isAnyLinkConnected,
+                layout = activeLayouts.getValue(DashboardCard.NOTIFICATIONS),
+                isMoving = movingCard == DashboardCard.NOTIFICATIONS,
+                isResizing = resizingCard == DashboardCard.NOTIFICATIONS,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isNotificationsMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.NOTIFICATIONS)
+                    maximizedCard = if (maximize) DashboardCard.NOTIFICATIONS else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.NOTIFICATIONS) },
+                onGrantNotificationAccess = onGrantNotificationAccess,
+                onClearAll = onClearChatNotifications,
+                onOpenInbox = { onToggleMessagesOverlay(true) },
+                onOpenChatApp = onOpenChatApp,
+                onStartMove = { startMove(DashboardCard.NOTIFICATIONS) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.NOTIFICATIONS, dx, dy) },
+                onEndMove = { endMove(DashboardCard.NOTIFICATIONS) },
+                onStartResize = { startResize(DashboardCard.NOTIFICATIONS) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.NOTIFICATIONS, dx, dy) },
+                onEndResize = { endResize(DashboardCard.NOTIFICATIONS) },
+                onResetLayout = { resetCard(DashboardCard.NOTIFICATIONS) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.NOTIFICATIONS) },
+                cardOpacity = cardOpacity,
+                isDropBlocked = movingCard == DashboardCard.NOTIFICATIONS && isMovingDropBlocked,
+                modifier = Modifier.zIndex(notificationsZ)
+            )
+        }
+
+        if (uiState.settings.showPhoneBatteryCard) {
+            PhoneBatteryCard(
+                remoteBattery = uiState.phoneBattery,
+                localBatteryPercent = uiState.batteryPercent,
+                localIsCharging = uiState.isCharging,
+                companionRole = uiState.settings.companionRole,
+                bridgeState = uiState.companionBridge,
+                layout = activeLayouts.getValue(DashboardCard.PHONE_BATTERY),
+                isMoving = movingCard == DashboardCard.PHONE_BATTERY,
+                isResizing = resizingCard == DashboardCard.PHONE_BATTERY,
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMaximized = isPhoneBatteryMaximized,
+                availWidthPx = availWidthPx,
+                availHeightPx = availHeightPx,
+                minWidthPx = minWidthPx,
+                minHeightPx = minHeightPx,
+                onToggleMaximize = { maximize ->
+                    bringToFront(DashboardCard.PHONE_BATTERY)
+                    maximizedCard = if (maximize) DashboardCard.PHONE_BATTERY else null
+                },
+                onBringToFront = { bringToFront(DashboardCard.PHONE_BATTERY) },
+                onOpenWifiLinkSettings = onOpenSettings,
+                onStartMove = { startMove(DashboardCard.PHONE_BATTERY) },
+                onDragMove = { dx, dy -> dragMove(DashboardCard.PHONE_BATTERY, dx, dy) },
+                onEndMove = { endMove(DashboardCard.PHONE_BATTERY) },
+                onStartResize = { startResize(DashboardCard.PHONE_BATTERY) },
+                onDragResize = { dx, dy -> dragResize(DashboardCard.PHONE_BATTERY, dx, dy) },
+                onEndResize = { endResize(DashboardCard.PHONE_BATTERY) },
+                onResetLayout = { resetCard(DashboardCard.PHONE_BATTERY) },
+                onRemoveCard = { handleRemoveCard(DashboardCard.PHONE_BATTERY) },
+                cardOpacity = cardOpacity,
+                isDropBlocked = movingCard == DashboardCard.PHONE_BATTERY && isMovingDropBlocked,
+                modifier = Modifier.zIndex(phoneBatteryZ)
             )
         }
 
@@ -863,6 +1074,7 @@ fun HomeScreen(
                 onResetLayout = { resetCard(DashboardCard.EQUALIZER) },
                 onRemoveCard = { handleRemoveCard(DashboardCard.EQUALIZER) },
                 onGestureLockChanged = { locked -> isEqualizerSliderGesturing = locked },
+                cardOpacity = cardOpacity,
                 isDropBlocked = movingCard == DashboardCard.EQUALIZER && isMovingDropBlocked,
                 modifier = Modifier.zIndex(equalizerZ)
             )
@@ -870,7 +1082,11 @@ fun HomeScreen(
 
         if (uiState.settings.showPlayerCard) {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
+            color = effectiveCardSurfaceColor(
+                baseColor = MaterialTheme.colorScheme.surface,
+                cardOpacity = cardOpacity,
+                isMaximized = isPlayerMaximized
+            ),
             shape = RoundedCornerShape(22.dp),
             border = BorderStroke(
                 width = if (isPlayerMoving || isPlayerResizing) 2.dp else if (uiState.settings.accentStyle.isNeon) 1.5.dp else 1.dp,
@@ -1236,46 +1452,6 @@ fun HomeScreen(
                 }
             }
         }
-        }
-
-        // Floating WhatsApp / Messenger Head-Unit Banner
-        val banner = uiState.activeChatBanner
-        AnimatedVisibility(
-            visible = banner != null && !showMessagesOverlay,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .zIndex(20f)
-        ) {
-            if (banner != null) {
-                CarChatBannerCard(
-                    notification = banner,
-                    onClick = {
-                        onDismissChatBanner()
-                        onToggleMessagesOverlay(true)
-                    },
-                    onDismiss = onDismissChatBanner
-                )
-            }
-        }
-
-        // Expandable WhatsApp & Messenger Inbox Overlay
-        AnimatedVisibility(
-            visible = showMessagesOverlay,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(25f)
-        ) {
-            CarMessagesInboxOverlay(
-                notifications = uiState.chatNotifications,
-                hasNotificationAccess = uiState.media.hasNotificationAccess,
-                onClose = { onToggleMessagesOverlay(false) },
-                onClearAll = onClearChatNotifications,
-                onGrantAccess = onGrantNotificationAccess
-            )
         }
     }
 }
@@ -1755,16 +1931,12 @@ private fun PlayerControlsPane(
 }
 
 @Composable
-private fun CarChatBannerCard(
+fun CarChatBannerCard(
     notification: CarChatNotification,
     onClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val badgeColor = if (notification.app == ChatAppType.WHATSAPP) {
-        Color(0xFF25D366)
-    } else {
-        Color(0xFF0084FF)
-    }
+    val badgeColor = chatAppBadgeColor(notification.app)
 
     Surface(
         onClick = onClick,
@@ -1846,12 +2018,13 @@ private fun CarChatBannerCard(
 }
 
 @Composable
-private fun CarMessagesInboxOverlay(
+fun CarMessagesInboxOverlay(
     notifications: List<CarChatNotification>,
     hasNotificationAccess: Boolean,
     onClose: () -> Unit,
     onClearAll: () -> Unit,
-    onGrantAccess: () -> Unit
+    onGrantAccess: () -> Unit,
+    onOpenChatApp: (ChatAppType) -> Boolean
 ) {
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
@@ -1954,27 +2127,39 @@ private fun CarMessagesInboxOverlay(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (!hasNotificationAccess) {
-                            FilledTonalButton(onClick = onGrantAccess) {
+                            FilledTonalButton(
+                                onClick = onGrantAccess,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Text(text = stringResource(R.string.bt_grant_access))
                             }
                         }
                     }
                 } else {
+                    if (!hasNotificationAccess) {
+                        FilledTonalButton(
+                            onClick = onGrantAccess,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Text(text = stringResource(R.string.notifications_grant_title))
+                        }
+                    }
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 6.dp)
                     ) {
                         items(notifications, key = { it.id }) { item ->
-                            val badgeColor = if (item.app == ChatAppType.WHATSAPP) {
-                                Color(0xFF25D366)
-                            } else {
-                                Color(0xFF0084FF)
-                            }
+                            val badgeColor = chatAppBadgeColor(item.app)
                             Surface(
+                                onClick = { onOpenChatApp(item.app) },
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1985,8 +2170,8 @@ private fun CarMessagesInboxOverlay(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(10.dp)
                                             .padding(top = 4.dp)
+                                            .size(10.dp)
                                             .clip(CircleShape)
                                             .background(badgeColor)
                                     )

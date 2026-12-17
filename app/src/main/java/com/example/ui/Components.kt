@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -32,14 +33,18 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -64,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.launcher.AppEntry
+import com.example.launcher.LauncherSettingsState
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun AppIconBadge(
@@ -502,11 +510,14 @@ fun BottomTaskbar(
     currentPage: Int,
     clockText: String,
     unreadMessageCount: Int,
+    isTransparencyBarOpen: Boolean = false,
+    isTranslucentCardsActive: Boolean = false,
     loadIcon: suspend (AppEntry) -> ImageBitmap?,
     onSelectHome: () -> Unit,
     onSelectDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMessages: () -> Unit,
+    onOpenTransparency: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -557,7 +568,7 @@ fun BottomTaskbar(
                     androidx.compose.material3.IconButton(
                         onClick = onOpenSearch,
                         modifier = Modifier
-                            .size(34.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("taskbar_search_button")
                     ) {
                         Icon(
@@ -622,7 +633,7 @@ fun BottomTaskbar(
                         androidx.compose.material3.IconButton(
                             onClick = onOpenMessages,
                             modifier = Modifier
-                                .size(34.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("taskbar_messages_button")
                         ) {
                             Icon(
@@ -644,7 +655,7 @@ fun BottomTaskbar(
                             Surface(
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = CircleShape,
-                                modifier = Modifier.padding(top = 2.dp, end = 2.dp)
+                                modifier = Modifier.padding(top = 4.dp, end = 4.dp)
                             ) {
                                 Text(
                                     text = unreadMessageCount.coerceAtMost(9).toString(),
@@ -660,9 +671,27 @@ fun BottomTaskbar(
                     }
 
                     androidx.compose.material3.IconButton(
+                        onClick = onOpenTransparency,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("taskbar_transparency_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Opacity,
+                            contentDescription = stringResource(R.string.taskbar_transparency_cd),
+                            tint = if (isTransparencyBarOpen || isTranslucentCardsActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    androidx.compose.material3.IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier
-                            .size(34.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("taskbar_settings_button")
                     ) {
                         Icon(
@@ -781,6 +810,152 @@ private fun TaskbarAppItem(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun CardTransparencyQuickBar(
+    cardOpacity: Float,
+    onOpacityChanged: (Float, Boolean) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val transparencyFraction = LauncherSettingsState.transparencyFraction(cardOpacity)
+    val transparencyPct = LauncherSettingsState.transparencyPercent(cardOpacity)
+    val presets = listOf(0.0f, 0.25f, 0.50f, 0.75f, 0.90f)
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .testTag("quick_transparency_bar")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Opacity,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.card_transparency_quick_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "$transparencyPct%",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .testTag("quick_transparency_badge")
+                        )
+                    }
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("quick_transparency_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.back_cd),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Slider(
+                value = transparencyFraction,
+                onValueChange = { frac ->
+                    onOpacityChanged(LauncherSettingsState.opacityFromTransparency(frac), false)
+                },
+                onValueChangeFinished = {
+                    val snapped = (transparencyFraction * 20f).roundToInt() / 20f
+                    onOpacityChanged(LauncherSettingsState.opacityFromTransparency(snapped), true)
+                },
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_transparency_slider")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { presetFrac ->
+                    val presetPct = (presetFrac * 100f).roundToInt()
+                    val selected = abs(transparencyFraction - presetFrac) < 0.03f
+                    Surface(
+                        onClick = {
+                            onOpacityChanged(LauncherSettingsState.opacityFromTransparency(presetFrac), true)
+                        },
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("quick_transparency_chip_$presetPct")
+                    ) {
+                        Text(
+                            text = "$presetPct%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
+                        )
+                    }
+                }
             }
         }
     }

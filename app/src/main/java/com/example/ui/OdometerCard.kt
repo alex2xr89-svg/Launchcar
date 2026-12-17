@@ -66,6 +66,7 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.launcher.OdometerDisplayMode
 import com.example.launcher.OdometerUiState
+import com.example.ui.theme.effectiveCardSurfaceColor
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -102,6 +103,7 @@ fun OdometerCard(
     onEndResize: () -> Unit,
     onResetLayout: () -> Unit,
     onRemoveCard: () -> Unit,
+    cardOpacity: Float = 1f,
     isDropBlocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -173,7 +175,11 @@ fun OdometerCard(
     )
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = effectiveCardSurfaceColor(
+            baseColor = MaterialTheme.colorScheme.surface,
+            cardOpacity = cardOpacity,
+            isMaximized = isMaximized
+        ),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(
             width = if (isMoving || isResizing) 2.dp else if (isNeonAccent) 1.5.dp else 1.dp,

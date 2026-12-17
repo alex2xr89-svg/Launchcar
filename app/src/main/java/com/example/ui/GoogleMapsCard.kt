@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,14 +39,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,26 +57,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -94,7 +85,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -102,7 +92,7 @@ import com.example.R
 import com.example.launcher.CarMapsUiState
 import com.example.launcher.GpsActiveSource
 import com.example.launcher.MapTileRepository
-import com.example.launcher.MapTileStyle
+import com.example.ui.theme.effectiveCardSurfaceColor
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -121,12 +111,7 @@ import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Composable
@@ -158,8 +143,7 @@ fun GoogleMapsCard(
     onResetLayout: () -> Unit,
     onRemoveCard: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
-    getCachedMapTile: (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
-    loadMapTile: suspend (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
+    cardOpacity: Float = 1f,
     isOccluded: Boolean = false,
     isDropBlocked: Boolean = false,
     modifier: Modifier = Modifier
@@ -169,15 +153,15 @@ fun GoogleMapsCard(
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
 
-    val currentOnStartMove by androidx.compose.runtime.rememberUpdatedState(onStartMove)
-    val currentOnDragMove by androidx.compose.runtime.rememberUpdatedState(onDragMove)
-    val currentOnEndMove by androidx.compose.runtime.rememberUpdatedState(onEndMove)
-    val currentOnStartResize by androidx.compose.runtime.rememberUpdatedState(onStartResize)
-    val currentOnDragResize by androidx.compose.runtime.rememberUpdatedState(onDragResize)
-    val currentOnEndResize by androidx.compose.runtime.rememberUpdatedState(onEndResize)
-    val currentOnResetLayout by androidx.compose.runtime.rememberUpdatedState(onResetLayout)
-    val currentOnToggleMaximize by androidx.compose.runtime.rememberUpdatedState(onToggleMaximize)
-    val currentOnBringToFront by androidx.compose.runtime.rememberUpdatedState(onBringToFront)
+    val currentOnStartMove by rememberUpdatedState(onStartMove)
+    val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnEndMove by rememberUpdatedState(onEndMove)
+    val currentOnStartResize by rememberUpdatedState(onStartResize)
+    val currentOnDragResize by rememberUpdatedState(onDragResize)
+    val currentOnEndResize by rememberUpdatedState(onEndResize)
+    val currentOnResetLayout by rememberUpdatedState(onResetLayout)
+    val currentOnToggleMaximize by rememberUpdatedState(onToggleMaximize)
+    val currentOnBringToFront by rememberUpdatedState(onBringToFront)
 
     var searchInput by remember(mapsState.searchQuery) { mutableStateOf(mapsState.searchQuery) }
 
@@ -225,8 +209,20 @@ fun GoogleMapsCard(
         else -> MaterialTheme.colorScheme.outline
     }
 
+    val hasGoogleKey = remember { MapTileRepository.isGoogleMapsApiKeyConfigured() }
+    val hasPlayServices = remember(context) {
+        runCatching {
+            GoogleApiAvailability.getInstance()
+                .isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+    }
+
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = effectiveCardSurfaceColor(
+            baseColor = MaterialTheme.colorScheme.surface,
+            cardOpacity = cardOpacity,
+            isMaximized = isMaximized
+        ),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(
             width = if (isMoving || isResizing) 2.dp else if (isNeonAccent) 1.5.dp else 1.dp,
@@ -295,24 +291,14 @@ fun GoogleMapsCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Map,
-                                contentDescription = stringResource(R.string.maps_card_title),
+                                contentDescription = stringResource(R.string.google_maps_card_title),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier
                                     .padding((6f * scale).dp)
                                     .size((16f * scale).dp)
                             )
                         }
-                        val hasGoogleKey = remember { MapTileRepository.isGoogleMapsApiKeyConfigured() }
-                        val hasPlayServices = remember(context) {
-                            runCatching {
-                                GoogleApiAvailability.getInstance()
-                                    .isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-                            }.getOrDefault(false)
-                        }
-                        val defaultMapTitle = stringResource(
-                            if (hasGoogleKey && hasPlayServices) R.string.google_maps_card_title
-                            else R.string.maps_card_title
-                        )
+                        val defaultMapTitle = stringResource(R.string.google_maps_card_title)
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
                                 text = mapsState.destinationLabel ?: defaultMapTitle,
@@ -367,6 +353,7 @@ fun GoogleMapsCard(
 
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(btnSize)
                                 .semantics { contentDescription = moveDesc }
                                 .pointerInput(Unit) {
@@ -567,6 +554,7 @@ fun GoogleMapsCard(
                                     onSearchQuery("")
                                 },
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(28.dp)
                                     .testTag("maps_search_clear_button")
                             ) {
@@ -584,6 +572,7 @@ fun GoogleMapsCard(
                                 onSearchQuery(searchInput)
                             },
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(28.dp)
                                 .testTag("maps_search_submit_button")
                         ) {
@@ -595,23 +584,6 @@ fun GoogleMapsCard(
                             )
                         }
                     }
-                }
-
-                // Official Google Maps SDK viewport when API key & Play Services are available,
-                // with automatic lightweight OSM/OSRM fallback otherwise.
-                val hasGoogleKey = remember { MapTileRepository.isGoogleMapsApiKeyConfigured() }
-                val hasPlayServices = remember(context) {
-                    runCatching {
-                        GoogleApiAvailability.getInstance()
-                            .isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-                    }.getOrDefault(false)
-                }
-                val useGoogleMapsSdk = hasGoogleKey && hasPlayServices
-
-                val tileStyle = when {
-                    mapsState.isSatellite -> MapTileStyle.SATELLITE
-                    isDarkTheme -> MapTileStyle.STREET_DARK
-                    else -> MapTileStyle.STREET_LIGHT
                 }
 
                 val viewportModifier = Modifier
@@ -627,28 +599,37 @@ fun GoogleMapsCard(
 
                 if (isOccluded) {
                     Box(modifier = viewportModifier)
-                } else if (useGoogleMapsSdk) {
+                } else if (hasPlayServices) {
                     GoogleMapsSdkViewport(
                         mapsState = mapsState,
                         isDarkTheme = isDarkTheme,
                         isMaximized = isMaximized,
+                        hasApiKeyConfigured = hasGoogleKey,
                         onBringToFront = onBringToFront,
                         onClearRoute = onClearRoute,
                         onGestureLockChanged = onGestureLockChanged,
                         modifier = viewportModifier
                     )
                 } else {
-                    NativeMapViewport(
-                        mapsState = mapsState,
-                        tileStyle = tileStyle,
-                        isMaximized = isMaximized,
-                        onBringToFront = onBringToFront,
-                        onClearRoute = onClearRoute,
-                        getCachedMapTile = getCachedMapTile,
-                        loadMapTile = loadMapTile,
-                        onGestureLockChanged = onGestureLockChanged,
-                        modifier = viewportModifier
-                    )
+                    Column(
+                        modifier = viewportModifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Map,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.maps_play_services_missing),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
 
@@ -792,6 +773,7 @@ private fun GoogleMapsSdkViewport(
     mapsState: CarMapsUiState,
     isDarkTheme: Boolean,
     isMaximized: Boolean,
+    hasApiKeyConfigured: Boolean,
     onBringToFront: () -> Unit,
     onClearRoute: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
@@ -951,6 +933,7 @@ private fun GoogleMapsSdkViewport(
             mapsState = mapsState,
             isLoading = mapsState.isSearching || mapsState.isLoadingRoute,
             isMaximized = isMaximized,
+            hasApiKeyConfigured = hasApiKeyConfigured,
             onClearRoute = onClearRoute,
             onZoomIn = {
                 onBringToFront()
@@ -986,374 +969,11 @@ private const val DARK_AUTOMOTIVE_MAP_STYLE_JSON = """
 """
 
 @Composable
-private fun NativeMapViewport(
-    mapsState: CarMapsUiState,
-    tileStyle: MapTileStyle,
-    isMaximized: Boolean,
-    onBringToFront: () -> Unit,
-    onClearRoute: () -> Unit,
-    getCachedMapTile: (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
-    loadMapTile: suspend (MapTileStyle, Int, Int, Int) -> ImageBitmap?,
-    onGestureLockChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val density = LocalDensity.current
-    var centerLat by remember {
-        mutableDoubleStateOf(mapsState.destinationLat ?: mapsState.latitude ?: 19.4326)
-    }
-    var centerLon by remember {
-        mutableDoubleStateOf(mapsState.destinationLng ?: mapsState.longitude ?: -99.1332)
-    }
-    var zoom by remember { mutableIntStateOf(if (mapsState.latitude != null) 14 else 12) }
-    var tileRevision by remember { mutableIntStateOf(0) }
-    var isLoadingTiles by remember { mutableStateOf(false) }
-    var hasLoadFailure by remember { mutableStateOf(false) }
-    var retryNonce by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(
-        mapsState.refreshNonce,
-        mapsState.destinationLat,
-        mapsState.destinationLng,
-        mapsState.routePoints.size
-    ) {
-        val route = mapsState.routePoints
-        if (route.size >= 2) {
-            var minLat = Double.POSITIVE_INFINITY
-            var maxLat = Double.NEGATIVE_INFINITY
-            var minLon = Double.POSITIVE_INFINITY
-            var maxLon = Double.NEGATIVE_INFINITY
-            for ((lat, lon) in route) {
-                if (lat < minLat) minLat = lat
-                if (lat > maxLat) maxLat = lat
-                if (lon < minLon) minLon = lon
-                if (lon > maxLon) maxLon = lon
-            }
-            centerLat = (minLat + maxLat) / 2.0
-            centerLon = (minLon + maxLon) / 2.0
-            val spanDeg = maxOf(abs(maxLat - minLat), abs(maxLon - minLon))
-            zoom = when {
-                spanDeg < 0.012 -> 15
-                spanDeg < 0.03 -> 14
-                spanDeg < 0.07 -> 13
-                spanDeg < 0.16 -> 12
-                spanDeg < 0.35 -> 11
-                spanDeg < 0.8 -> 10
-                spanDeg < 2.0 -> 9
-                spanDeg < 5.0 -> 7
-                else -> 5
-            }
-        } else {
-            val targetLat = mapsState.destinationLat ?: mapsState.latitude
-            val targetLon = mapsState.destinationLng ?: mapsState.longitude
-            if (targetLat != null && targetLon != null) {
-                centerLat = targetLat
-                centerLon = targetLon
-                zoom = if (mapsState.destinationLat != null) 14 else 15
-            }
-        }
-    }
-
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-
-    BoxWithConstraints(modifier = modifier) {
-        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val tilePx = with(density) { 256.dp.toPx() }.coerceAtLeast(128f)
-        val tileSizeInt = tilePx.roundToInt()
-
-        val n = 2.0.pow(zoom).toInt()
-        val (centerTx, centerTy) = MapTileRepository.latLonToTile(centerLat, centerLon, zoom)
-        val centerWorldX = centerTx * tilePx
-        val centerWorldY = centerTy * tilePx
-        val topLeftWorldX = centerWorldX - widthPx / 2f
-        val topLeftWorldY = centerWorldY - heightPx / 2f
-
-        val minTx = floor(topLeftWorldX / tilePx).toInt()
-        val maxTx = floor((topLeftWorldX + widthPx) / tilePx).toInt()
-        val minTy = floor(topLeftWorldY / tilePx).toInt()
-        val maxTy = floor((topLeftWorldY + heightPx) / tilePx).toInt()
-
-        LaunchedEffect(tileStyle, zoom, minTx, maxTx, minTy, maxTy, retryNonce) {
-            val missing = mutableListOf<Pair<Int, Int>>()
-            for (tx in minTx..maxTx) {
-                val wrappedX = ((tx % n) + n) % n
-                for (ty in minTy..maxTy) {
-                    if (ty in 0 until n && getCachedMapTile(tileStyle, zoom, wrappedX, ty) == null) {
-                        missing.add(wrappedX to ty)
-                    }
-                }
-            }
-            if (missing.isEmpty()) {
-                isLoadingTiles = false
-                hasLoadFailure = false
-                return@LaunchedEffect
-            }
-
-            isLoadingTiles = true
-            hasLoadFailure = false
-            val results = missing.distinct().map { (wx, ty) ->
-                async {
-                    val bmp = loadMapTile(tileStyle, zoom, wx, ty)
-                    if (bmp != null) {
-                        tileRevision += 1
-                    }
-                    bmp != null
-                }
-            }.awaitAll()
-
-            isLoadingTiles = false
-            val anyLoaded = results.any { it }
-            val anyCached = (minTx..maxTx).any { tx ->
-                val wx = ((tx % n) + n) % n
-                (minTy..maxTy).any { ty ->
-                    ty in 0 until n && getCachedMapTile(tileStyle, zoom, wx, ty) != null
-                }
-            }
-            hasLoadFailure = !anyLoaded && !anyCached
-        }
-
-        // Read tileRevision inside Canvas so newly decoded tiles redraw immediately
-        val currentRevision = tileRevision
-        val tileColorFilter = remember(tileStyle) {
-            if (tileStyle == MapTileStyle.STREET_DARK) {
-                // Night-driving OLED palette: preserves water/park/highway hues while inverting bright roads to dark slate
-                val s = 0.85f
-                val wR = 0.213f
-                val wG = 0.715f
-                val wB = 0.072f
-                ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            s * (1f - 2f * wR), s * (-2f * wG), s * (-2f * wB), 0f, 235f,
-                            s * (-2f * wR), s * (1f - 2f * wG), s * (-2f * wB), 0f, 235f,
-                            s * (-2f * wR), s * (-2f * wG), s * (1f - 2f * wB), 0f, 235f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } else {
-                null
-            }
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = {
-                            onBringToFront()
-                            zoom = (zoom + 1).coerceAtMost(18)
-                        }
-                    )
-                }
-                .pointerInput(zoom, tilePx) {
-                    detectDragGestures(
-                        onDragStart = {
-                            onBringToFront()
-                            onGestureLockChanged(true)
-                        },
-                        onDragEnd = { onGestureLockChanged(false) },
-                        onDragCancel = { onGestureLockChanged(false) },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            val (curTx, curTy) = MapTileRepository.latLonToTile(centerLat, centerLon, zoom)
-                            val nextTx = curTx - (dragAmount.x / tilePx)
-                            val nextTy = curTy - (dragAmount.y / tilePx)
-                            val (nextLat, nextLon) = MapTileRepository.tileToLatLon(nextTx, nextTy, zoom)
-                            centerLat = nextLat
-                            centerLon = nextLon
-                        }
-                    )
-                }
-        ) {
-            @Suppress("UNUSED_EXPRESSION")
-            currentRevision
-
-            for (tx in minTx..maxTx) {
-                val wrappedX = ((tx % n) + n) % n
-                val screenX = (tx * tilePx - topLeftWorldX).roundToInt()
-                for (ty in minTy..maxTy) {
-                    if (ty !in 0 until n) continue
-                    val screenY = (ty * tilePx - topLeftWorldY).roundToInt()
-                    val tileBmp = getCachedMapTile(tileStyle, zoom, wrappedX, ty)
-                    if (tileBmp != null) {
-                        drawImage(
-                            image = tileBmp,
-                            dstOffset = IntOffset(screenX, screenY),
-                            dstSize = IntSize(tileSizeInt + 1, tileSizeInt + 1),
-                            colorFilter = tileColorFilter
-                        )
-                    } else {
-                        drawRect(
-                            color = gridColor,
-                            topLeft = Offset(screenX.toFloat(), screenY.toFloat()),
-                            size = androidx.compose.ui.geometry.Size(tilePx, tilePx)
-                        )
-                    }
-                }
-            }
-
-            // Active driving route polyline
-            val routePoints = mapsState.routePoints
-            if (routePoints.size >= 2) {
-                val routePath = Path()
-                for (index in routePoints.indices) {
-                    val (rLat, rLon) = routePoints[index]
-                    val (rTx, rTy) = MapTileRepository.latLonToTile(rLat, rLon, zoom)
-                    val rx = (rTx * tilePx - topLeftWorldX).toFloat()
-                    val ry = (rTy * tilePx - topLeftWorldY).toFloat()
-                    if (index == 0) {
-                        routePath.moveTo(rx, ry)
-                    } else {
-                        routePath.lineTo(rx, ry)
-                    }
-                }
-                val outerRouteColor = Color(0xFF0A243D).copy(alpha = 0.85f)
-                val innerRouteColor = if (tileStyle == MapTileStyle.STREET_LIGHT) {
-                    Color(0xFF0284C7)
-                } else {
-                    Color(0xFF38BDF8)
-                }
-                drawPath(
-                    path = routePath,
-                    color = outerRouteColor,
-                    style = Stroke(
-                        width = 9.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-                drawPath(
-                    path = routePath,
-                    color = innerRouteColor,
-                    style = Stroke(
-                        width = 5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-            }
-
-            // Vehicle GPS marker
-            val gpsLat = mapsState.latitude
-            val gpsLon = mapsState.longitude
-            if (gpsLat != null && gpsLon != null) {
-                val (gTx, gTy) = MapTileRepository.latLonToTile(gpsLat, gpsLon, zoom)
-                val gx = (gTx * tilePx - topLeftWorldX).toFloat()
-                val gy = (gTy * tilePx - topLeftWorldY).toFloat()
-                if (gx in -40f..(size.width + 40f) && gy in -40f..(size.height + 40f)) {
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.24f),
-                        radius = 22.dp.toPx(),
-                        center = Offset(gx, gy)
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = 9.dp.toPx(),
-                        center = Offset(gx, gy)
-                    )
-                    drawCircle(
-                        color = primaryColor,
-                        radius = 6.5.dp.toPx(),
-                        center = Offset(gx, gy)
-                    )
-                }
-            }
-
-            // Searched destination pin
-            val pinLat = mapsState.destinationLat
-            val pinLon = mapsState.destinationLng
-            if (pinLat != null && pinLon != null) {
-                val (pTx, pTy) = MapTileRepository.latLonToTile(pinLat, pinLon, zoom)
-                val px = (pTx * tilePx - topLeftWorldX).toFloat()
-                val py = (pTy * tilePx - topLeftWorldY).toFloat()
-                if (px in -40f..(size.width + 40f) && py in -40f..(size.height + 40f)) {
-                    drawCircle(
-                        color = secondaryColor.copy(alpha = 0.28f),
-                        radius = 18.dp.toPx(),
-                        center = Offset(px, py)
-                    )
-                    drawCircle(
-                        color = surfaceColor,
-                        radius = 8.dp.toPx(),
-                        center = Offset(px, py)
-                    )
-                    drawCircle(
-                        color = secondaryColor,
-                        radius = 5.5.dp.toPx(),
-                        center = Offset(px, py)
-                    )
-                }
-            }
-        }
-
-        MapViewportHudOverlay(
-            mapsState = mapsState,
-            isLoading = isLoadingTiles || mapsState.isSearching || mapsState.isLoadingRoute,
-            isMaximized = isMaximized,
-            onClearRoute = onClearRoute,
-            onZoomIn = {
-                onBringToFront()
-                zoom = (zoom + 1).coerceAtMost(18)
-            },
-            onZoomOut = {
-                onBringToFront()
-                zoom = (zoom - 1).coerceAtLeast(3)
-            }
-        )
-
-        if (hasLoadFailure) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f))
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Map,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.maps_offline_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = {
-                        hasLoadFailure = false
-                        retryNonce += 1
-                    },
-                    modifier = Modifier.testTag("maps_retry_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.lyrics_retry))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.BoxScope.MapViewportHudOverlay(
+private fun BoxScope.MapViewportHudOverlay(
     mapsState: CarMapsUiState,
     isLoading: Boolean,
     isMaximized: Boolean,
+    hasApiKeyConfigured: Boolean,
     onClearRoute: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit
@@ -1367,6 +987,36 @@ private fun androidx.compose.foundation.layout.BoxScope.MapViewportHudOverlay(
                 .height(3.dp)
                 .align(Alignment.TopCenter)
         )
+    }
+
+    if (!hasApiKeyConfigured) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(10.dp)
+                .testTag("maps_api_key_badge")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = stringResource(R.string.maps_api_key_missing),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
     }
 
     val destName = mapsState.destinationLabel
