@@ -12,7 +12,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
 import com.example.ui.theme.LauncherAccentStyle
+import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
+import com.example.ui.theme.MusicVisualizerStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -22,6 +24,9 @@ private val Context.veloDataStore by preferencesDataStore(name = "velo_launcher_
 data class LauncherSettingsState(
     val themeMode: LauncherThemeMode = LauncherThemeMode.OLED,
     val accentStyle: LauncherAccentStyle = LauncherAccentStyle.NORMAL_TEAL,
+    val backgroundStyle: LauncherBackgroundStyle = LauncherBackgroundStyle.THEME_GLOW,
+    val customWallpaperPath: String = "",
+    val musicVisualizerStyle: MusicVisualizerStyle = MusicVisualizerStyle.BARS,
     val showIcons: Boolean = true,
     val autoLaunchSingleMatch: Boolean = false,
     val use24HourClock: Boolean = true,
@@ -40,7 +45,8 @@ data class LauncherSettingsState(
     val showPhotosCard: Boolean = true,
     val androidAutoPackage: String = "",
     val androidAutoLaunchMode: AndroidAutoLaunchMode = AndroidAutoLaunchMode.FULLSCREEN,
-    val odometerDisplayMode: OdometerDisplayMode = OdometerDisplayMode.ANALOG,
+    val odometerDisplayMode: OdometerDisplayMode = OdometerDisplayMode.TECH_GLOW,
+    val odometerBackgroundStyle: OdometerBackgroundStyle = OdometerBackgroundStyle.SYSTEM,
     val playerWidthFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.widthFraction,
     val playerHeightFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.heightFraction,
     val playerPosXFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.posXFraction,
@@ -126,6 +132,9 @@ class LauncherPreferences(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT_STYLE = stringPreferencesKey("accent_style")
+        val BACKGROUND_STYLE = stringPreferencesKey("background_style")
+        val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
+        val MUSIC_VISUALIZER_STYLE = stringPreferencesKey("music_visualizer_style")
         val SHOW_ICONS = booleanPreferencesKey("show_icons")
         val AUTO_LAUNCH_SINGLE = booleanPreferencesKey("auto_launch_single")
         val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
@@ -192,6 +201,7 @@ class LauncherPreferences(private val context: Context) {
         val PHOTO_INTERVAL_SECONDS = intPreferencesKey("photo_interval_seconds")
         val PHOTOS_PAUSED = booleanPreferencesKey("photos_paused")
         val ODOMETER_DISPLAY_MODE = stringPreferencesKey("odometer_display_mode")
+        val ODOMETER_BACKGROUND_STYLE = stringPreferencesKey("odometer_background_style")
         val ODOMETER_TOTAL_METERS = longPreferencesKey("odometer_total_meters")
         val UI_SCALE = floatPreferencesKey("ui_scale")
         val CARD_OPACITY = floatPreferencesKey("card_opacity")
@@ -389,6 +399,9 @@ class LauncherPreferences(private val context: Context) {
         LauncherSettingsState(
             themeMode = LauncherThemeMode.fromKey(prefs[Keys.THEME_MODE]),
             accentStyle = LauncherAccentStyle.fromKey(prefs[Keys.ACCENT_STYLE]),
+            backgroundStyle = LauncherBackgroundStyle.fromKey(prefs[Keys.BACKGROUND_STYLE]),
+            customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH].orEmpty(),
+            musicVisualizerStyle = MusicVisualizerStyle.fromKey(prefs[Keys.MUSIC_VISUALIZER_STYLE]),
             showIcons = prefs[Keys.SHOW_ICONS] ?: true,
             autoLaunchSingleMatch = prefs[Keys.AUTO_LAUNCH_SINGLE] ?: false,
             use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: true,
@@ -408,6 +421,7 @@ class LauncherPreferences(private val context: Context) {
             androidAutoPackage = prefs[Keys.ANDROID_AUTO_PACKAGE].orEmpty(),
             androidAutoLaunchMode = AndroidAutoLaunchMode.fromKey(prefs[Keys.ANDROID_AUTO_LAUNCH_MODE]),
             odometerDisplayMode = OdometerDisplayMode.fromKey(prefs[Keys.ODOMETER_DISPLAY_MODE]),
+            odometerBackgroundStyle = OdometerBackgroundStyle.fromKey(prefs[Keys.ODOMETER_BACKGROUND_STYLE]),
             playerWidthFraction = playerW,
             playerHeightFraction = playerH,
             playerPosXFraction = playerX,
@@ -469,6 +483,18 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setAccentStyle(style: LauncherAccentStyle) {
         context.veloDataStore.edit { it[Keys.ACCENT_STYLE] = style.storageKey }
+    }
+
+    suspend fun setBackgroundStyle(style: LauncherBackgroundStyle) {
+        context.veloDataStore.edit { it[Keys.BACKGROUND_STYLE] = style.storageKey }
+    }
+
+    suspend fun setCustomWallpaperPath(path: String) {
+        context.veloDataStore.edit { it[Keys.CUSTOM_WALLPAPER_PATH] = path }
+    }
+
+    suspend fun setMusicVisualizerStyle(style: MusicVisualizerStyle) {
+        context.veloDataStore.edit { it[Keys.MUSIC_VISUALIZER_STYLE] = style.storageKey }
     }
 
     suspend fun setUiScale(scale: Float) {
@@ -815,6 +841,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setOdometerDisplayMode(mode: OdometerDisplayMode) {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.ODOMETER_DISPLAY_MODE] = mode.storageKey
+        }
+    }
+
+    suspend fun setOdometerBackgroundStyle(style: OdometerBackgroundStyle) {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.ODOMETER_BACKGROUND_STYLE] = style.storageKey
         }
     }
 

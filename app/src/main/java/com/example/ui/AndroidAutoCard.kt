@@ -1,13 +1,15 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,11 +101,14 @@ fun AndroidAutoCard(
     isResizing: Boolean,
     isNeonAccent: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     availWidthPx: Float,
     availHeightPx: Float,
     minWidthPx: Float,
     minHeightPx: Float,
     onToggleMaximize: (Boolean) -> Unit,
+    onOpenOptions: () -> Unit,
+    onCloseOptions: () -> Unit,
     onBringToFront: () -> Unit,
     onLaunchAndroidAuto: (String?) -> Unit,
     onSelectPackage: (String) -> Unit,
@@ -121,7 +126,6 @@ fun AndroidAutoCard(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
 
     val currentOnStartMove by rememberUpdatedState(onStartMove)
     val currentOnDragMove by rememberUpdatedState(onDragMove)
@@ -186,20 +190,15 @@ fun AndroidAutoCard(
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        currentOnStartMove()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = { currentOnEndMove() },
-                    onDragCancel = { currentOnEndMove() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        currentOnDragMove(dragAmount.x, dragAmount.y)
-                    }
-                )
-            }
+            .cardLongPressOptionsAndDrag(
+                onLongPressOptions = {
+                    currentOnBringToFront()
+                    onOpenOptions()
+                },
+                onStartMove = onStartMove,
+                onDragMove = onDragMove,
+                onEndMove = onEndMove
+            )
             .testTag("android_auto_card")
     ) {
         BoxWithConstraints(
@@ -268,75 +267,89 @@ fun AndroidAutoCard(
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((1f * scale).dp)
+                    AnimatedVisibility(
+                        visible = showOptions && !isMoving && !isResizing,
+                        enter = fadeIn(),
+                        exit = fadeOut()
                     ) {
-                        val moveDesc = stringResource(R.string.card_move_cd)
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size((28f * scale).dp.coerceAtLeast(24.dp))
-                                .semantics { contentDescription = moveDesc }
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragStart = { currentOnStartMove() },
-                                        onDragEnd = { currentOnEndMove() },
-                                        onDragCancel = { currentOnEndMove() },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            currentOnDragMove(dragAmount.x, dragAmount.y)
-                                        }
-                                    )
-                                }
-                                .testTag("android_auto_move_handle"),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenWith,
-                                contentDescription = moveDesc,
-                                tint = if (isMoving) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((15f * scale).dp)
-                            )
-                        }
+                            val moveDesc = stringResource(R.string.card_move_cd)
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size((28f * scale).dp.coerceAtLeast(24.dp))
+                                    .semantics { contentDescription = moveDesc }
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { currentOnStartMove() },
+                                            onDragEnd = { currentOnEndMove() },
+                                            onDragCancel = { currentOnEndMove() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentOnDragMove(dragAmount.x, dragAmount.y)
+                                            }
+                                        )
+                                    }
+                                    .testTag("android_auto_move_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = moveDesc,
+                                    tint = if (isMoving) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((15f * scale).dp)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(!isMaximized)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size((28f * scale).dp.coerceAtLeast(24.dp))
-                                .testTag("android_auto_maximize_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isMaximized) {
-                                    Icons.Rounded.CloseFullscreen
-                                } else {
-                                    Icons.Rounded.OpenInFull
+                            IconButton(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(!isMaximized)
                                 },
-                                contentDescription = stringResource(
-                                    if (isMaximized) R.string.player_restore_size else R.string.android_auto_maximize_cd
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((15f * scale).dp)
-                            )
-                        }
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size((28f * scale).dp.coerceAtLeast(24.dp))
+                                    .testTag("android_auto_maximize_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isMaximized) {
+                                        Icons.Rounded.CloseFullscreen
+                                    } else {
+                                        Icons.Rounded.OpenInFull
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isMaximized) R.string.player_restore_size else R.string.android_auto_maximize_cd
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((15f * scale).dp)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = onRemoveCard,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size((28f * scale).dp.coerceAtLeast(24.dp))
-                                .testTag("android_auto_remove_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.card_remove_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((15f * scale).dp)
+                            IconButton(
+                                onClick = {
+                                    onCloseOptions()
+                                    onRemoveCard()
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size((28f * scale).dp.coerceAtLeast(24.dp))
+                                    .testTag("android_auto_remove_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.card_remove_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((15f * scale).dp)
+                                )
+                            }
+
+                            CardOptionsDoneChip(
+                                onClick = onCloseOptions,
+                                modifier = Modifier.testTag("android_auto_options_done_button")
                             )
                         }
                     }
@@ -481,115 +494,121 @@ fun AndroidAutoCard(
                     }
                 }
 
-                // Footer controls: Launch mode chip + Change receiver chip (avoid bottom-right resize corner)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 30.dp),
-                    horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Footer controls: Launch mode chip + Change receiver chip (only after long-press)
+                AnimatedVisibility(
+                    visible = showOptions && !isMoving && !isResizing,
+                    enter = fadeIn(),
+                    exit = fadeOut()
                 ) {
-                    Surface(
-                        onClick = {
-                            val nextMode = if (isSplitMode) {
-                                AndroidAutoLaunchMode.FULLSCREEN
-                            } else {
-                                AndroidAutoLaunchMode.SPLIT_SCREEN
-                            }
-                            onSelectLaunchMode(nextMode)
-                        },
-                        color = effectiveInnerSurfaceColor(
-                            baseColor = if (isSplitMode) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            cardOpacity = cardOpacity,
-                            minAlpha = 0.25f
-                        ),
-                        shape = CircleShape,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSplitMode) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline
-                        ),
+                    Row(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .weight(1f, fill = false)
-                            .testTag("android_auto_mode_chip")
+                            .fillMaxWidth()
+                            .padding(end = 30.dp),
+                        horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = (8f * scale).dp,
-                                vertical = (5f * scale).dp
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isSplitMode) {
-                                    Icons.Outlined.Splitscreen
+                        Surface(
+                            onClick = {
+                                val nextMode = if (isSplitMode) {
+                                    AndroidAutoLaunchMode.FULLSCREEN
                                 } else {
-                                    Icons.Outlined.Fullscreen
+                                    AndroidAutoLaunchMode.SPLIT_SCREEN
+                                }
+                                onSelectLaunchMode(nextMode)
+                            },
+                            color = effectiveInnerSurfaceColor(
+                                baseColor = if (isSplitMode) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
                                 },
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size((13f * scale).dp)
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (isSplitMode) R.string.android_auto_mode_split
-                                    else R.string.android_auto_mode_fullscreen
-                                ),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = (10.5f * scale).sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = { showReceiverPicker = true },
-                        color = effectiveInnerSurfaceColor(
-                            baseColor = MaterialTheme.colorScheme.surfaceVariant,
-                            cardOpacity = cardOpacity,
-                            minAlpha = 0.25f
-                        ),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .weight(1f, fill = false)
-                            .testTag("android_auto_picker_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = (8f * scale).dp,
-                                vertical = (5f * scale).dp
+                                cardOpacity = cardOpacity,
+                                minAlpha = 0.25f
                             ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            shape = CircleShape,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSplitMode) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .weight(1f, fill = false)
+                                .testTag("android_auto_mode_chip")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Apps,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size((13f * scale).dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.android_auto_change_app),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = (10.5f * scale).sp,
-                                    fontWeight = FontWeight.Medium
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = (8f * scale).dp,
+                                    vertical = (5f * scale).dp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSplitMode) {
+                                        Icons.Outlined.Splitscreen
+                                    } else {
+                                        Icons.Outlined.Fullscreen
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size((13f * scale).dp)
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isSplitMode) R.string.android_auto_mode_split
+                                        else R.string.android_auto_mode_fullscreen
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = (10.5f * scale).sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = { showReceiverPicker = true },
+                            color = effectiveInnerSurfaceColor(
+                                baseColor = MaterialTheme.colorScheme.surfaceVariant,
+                                cardOpacity = cardOpacity,
+                                minAlpha = 0.25f
+                            ),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .weight(1f, fill = false)
+                                .testTag("android_auto_picker_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = (8f * scale).dp,
+                                    vertical = (5f * scale).dp
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Apps,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size((13f * scale).dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.android_auto_change_app),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = (10.5f * scale).sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -622,7 +641,7 @@ fun AndroidAutoCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
-            } else if (isMaximized) {
+            } else if (isMaximized && showOptions) {
                 Surface(
                     onClick = { currentOnToggleMaximize(false) },
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -653,61 +672,63 @@ fun AndroidAutoCard(
                 }
             }
 
-            // Bottom-right corner resize grip
-            val resizeDesc = stringResource(R.string.android_auto_resize_cd)
-            val gripColor = if (isResizing) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(48.dp)
-                    .semantics { contentDescription = resizeDesc }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(false)
-                                currentOnResetLayout()
-                            }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { currentOnStartResize() },
-                            onDragEnd = { currentOnEndResize() },
-                            onDragCancel = { currentOnEndResize() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDragResize(dragAmount.x, dragAmount.y)
-                            }
-                        )
-                    }
-                    .testTag("android_auto_resize_handle"),
-                contentAlignment = Alignment.BottomEnd
-            ) {
-                Canvas(
+            // Bottom-right corner resize grip (only visible while long-press options or resize active)
+            if (showOptions || isResizing) {
+                val resizeDesc = stringResource(R.string.android_auto_resize_cd)
+                val gripColor = if (isResizing) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                }
+                Box(
                     modifier = Modifier
-                        .padding(10.dp)
-                        .size(16.dp)
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                        .semantics { contentDescription = resizeDesc }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(false)
+                                    currentOnResetLayout()
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { currentOnStartResize() },
+                                onDragEnd = { currentOnEndResize() },
+                                onDragCancel = { currentOnEndResize() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDragResize(dragAmount.x, dragAmount.y)
+                                }
+                            )
+                        }
+                        .testTag("android_auto_resize_handle"),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    val strokePx = 2.2.dp.toPx()
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.2f, size.height),
-                        end = Offset(size.width, size.height * 0.2f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.6f, size.height),
-                        end = Offset(size.width, size.height * 0.6f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
+                    Canvas(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(16.dp)
+                    ) {
+                        val strokePx = 2.2.dp.toPx()
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.2f, size.height),
+                            end = Offset(size.width, size.height * 0.2f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.6f, size.height),
+                            end = Offset(size.width, size.height * 0.6f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }

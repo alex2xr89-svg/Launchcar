@@ -52,6 +52,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -66,14 +70,19 @@ import com.example.launcher.CarEqualizerUiState
 import com.example.launcher.LyricsRepository
 import com.example.launcher.LyricsUiState
 import com.example.launcher.MediaPlayerUiState
+import com.example.ui.theme.MusicVisualizerStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
 fun MusicSpectrumVisualizer(
     isPlaying: Boolean,
+    style: MusicVisualizerStyle = MusicVisualizerStyle.BARS,
     equalizer: CarEqualizerUiState? = null,
     playbackSpeed: Float = 1f,
     barCount: Int = 28,
@@ -114,19 +123,15 @@ fun MusicSpectrumVisualizer(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("music_spectrum_visualizer")
+            .testTag("music_spectrum_visualizer_${style.storageKey}")
     ) {
         val count = barCount.coerceAtLeast(8)
         val totalW = size.width
         val totalH = size.height
         if (totalW <= 1f || totalH <= 1f) return@Canvas
 
-        val slotW = totalW / count
-        val barW = (slotW * 0.62f).coerceAtLeast(2.5.dp.toPx())
-        val radius = CornerRadius(barW / 2f, barW / 2f)
-
-        for (i in 0 until count) {
-            val normPos = i.toFloat() / (count - 1).coerceAtLeast(1)
+        fun sampleLevel(index: Int, total: Int): Float {
+            val normPos = index.toFloat() / (total - 1).coerceAtLeast(1)
             val eqGain = if (eqEnabled && !eqBands.isNullOrEmpty()) {
                 val bandIdx = ((normPos * eqBands.size).toInt()).coerceIn(0, eqBands.lastIndex)
                 val bandFrac = ((eqBands[bandIdx] - eqMin).toFloat() / eqSpan).coerceIn(0f, 1f)
@@ -134,37 +139,215 @@ fun MusicSpectrumVisualizer(
             } else {
                 1f
             }
-            val lowFreqWeight = if (i < count / 3) bassBoostFactor else 1f
-
-            val heightFraction = if (isPlaying) {
-                val wave1 = sin(phaseRad * 1.45f + i * 0.52f)
-                val wave2 = sin(phaseRad * 2.75f - i * 0.87f) * 0.55f
-                val wave3 = sin(phaseRad * 4.10f + i * 1.31f) * 0.30f
+            val lowFreqWeight = if (index < total / 3) bassBoostFactor else 1f
+            return if (isPlaying) {
+                val wave1 = sin(phaseRad * 1.45f + index * 0.52f)
+                val wave2 = sin(phaseRad * 2.75f - index * 0.87f) * 0.55f
+                val wave3 = sin(phaseRad * 4.10f + index * 1.31f) * 0.30f
                 val raw = abs(wave1 + wave2 + wave3) / 1.85f
-                val envelope = 0.22f + raw * 0.78f * eqGain * lowFreqWeight
-                envelope.coerceIn(0.16f, 1f)
+                (0.22f + raw * 0.78f * eqGain * lowFreqWeight).coerceIn(0.16f, 1f)
             } else {
-                // Calm subtle resting baseline when paused
-                (0.14f + 0.08f * abs(sin(i * 0.7f))).coerceIn(0.12f, 0.26f)
+                (0.14f + 0.08f * abs(sin(index * 0.7f))).coerceIn(0.12f, 0.26f)
+            }
+        }
+
+        when (style) {
+            MusicVisualizerStyle.BARS -> {
+                val slotW = totalW / count
+                val barW = (slotW * 0.62f).coerceAtLeast(2.5.dp.toPx())
+                val radius = CornerRadius(barW / 2f, barW / 2f)
+                for (i in 0 until count) {
+                    val heightFraction = sampleLevel(i, count)
+                    val barH = (totalH * heightFraction).coerceAtLeast(4.dp.toPx())
+                    val x = i * slotW + (slotW - barW) * 0.5f
+                    val top = totalH - barH
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accentSecondary.copy(alpha = if (isPlaying) 0.95f else 0.45f),
+                                accentPrimary.copy(alpha = if (isPlaying) 0.92f else 0.40f)
+                            ),
+                            startY = top,
+                            endY = totalH
+                        ),
+                        topLeft = Offset(x, top),
+                        size = Size(barW, barH),
+                        cornerRadius = radius
+                    )
+                }
             }
 
-            val barH = (totalH * heightFraction).coerceAtLeast(4.dp.toPx())
-            val x = i * slotW + (slotW - barW) * 0.5f
-            val top = totalH - barH
+            MusicVisualizerStyle.WAVE -> {
+                val samples = (count * 2).coerceAtLeast(36)
+                val midY = totalH * 0.54f
+                val wavePath = Path()
+                val fillPath = Path()
+                val ampScale = if (isPlaying) totalH * 0.42f * bassBoostFactor.coerceAtMost(1.25f) else totalH * 0.12f
+                for (i in 0..samples) {
+                    val norm = i.toFloat() / samples
+                    val x = norm * totalW
+                    val envelope = sin(norm * PI).toFloat().coerceIn(0.18f, 1f)
+                    val yOffset = if (isPlaying) {
+                        val s1 = sin(phaseRad * 1.9f + norm * 14f)
+                        val s2 = cos(phaseRad * 3.1f - norm * 23f) * 0.48f
+                        (s1 + s2) / 1.48f * ampScale * envelope
+                    } else {
+                        sin(norm * 10f) * ampScale * 0.5f
+                    }
+                    val y = (midY + yOffset).coerceIn(2.dp.toPx(), totalH - 2.dp.toPx())
+                    if (i == 0) {
+                        wavePath.moveTo(x, y)
+                        fillPath.moveTo(x, totalH)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        wavePath.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                fillPath.lineTo(totalW, totalH)
+                fillPath.close()
 
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        accentSecondary.copy(alpha = if (isPlaying) 0.95f else 0.45f),
-                        accentPrimary.copy(alpha = if (isPlaying) 0.92f else 0.40f)
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            accentPrimary.copy(alpha = if (isPlaying) 0.34f else 0.14f),
+                            accentSecondary.copy(alpha = 0.02f)
+                        )
+                    )
+                )
+                if (isPlaying) {
+                    drawPath(
+                        path = wavePath,
+                        color = accentPrimary.copy(alpha = 0.28f),
+                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+                drawPath(
+                    path = wavePath,
+                    brush = Brush.horizontalGradient(listOf(accentPrimary, accentSecondary, accentPrimary)),
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+
+            MusicVisualizerStyle.MIRROR -> {
+                val slotW = totalW / count
+                val barW = (slotW * 0.58f).coerceAtLeast(2.5.dp.toPx())
+                val radius = CornerRadius(barW / 2f, barW / 2f)
+                val centerY = totalH / 2f
+                for (i in 0 until count) {
+                    val level = sampleLevel(i, count)
+                    val barH = (totalH * level).coerceAtLeast(4.dp.toPx())
+                    val x = i * slotW + (slotW - barW) * 0.5f
+                    val top = (centerY - barH / 2f).coerceAtLeast(0f)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accentSecondary.copy(alpha = if (isPlaying) 0.95f else 0.42f),
+                                accentPrimary.copy(alpha = if (isPlaying) 0.98f else 0.48f),
+                                accentSecondary.copy(alpha = if (isPlaying) 0.95f else 0.42f)
+                            ),
+                            startY = top,
+                            endY = top + barH
+                        ),
+                        topLeft = Offset(x, top),
+                        size = Size(barW, barH),
+                        cornerRadius = radius
+                    )
+                }
+            }
+
+            MusicVisualizerStyle.LED_DOTS -> {
+                val cols = count.coerceAtMost(24)
+                val rows = 6
+                val slotW = totalW / cols
+                val slotH = totalH / rows
+                val dotW = (slotW * 0.66f).coerceAtLeast(2.5.dp.toPx())
+                val dotH = (slotH * 0.66f).coerceAtLeast(2.dp.toPx())
+                val dotRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+
+                for (c in 0 until cols) {
+                    val level = sampleLevel(c, cols)
+                    val activeRows = (level * rows).roundToInt().coerceIn(1, rows)
+                    val x = c * slotW + (slotW - dotW) * 0.5f
+                    for (r in 0 until rows) {
+                        val lit = r < activeRows
+                        val rowFromTop = rows - 1 - r
+                        val y = rowFromTop * slotH + (slotH - dotH) * 0.5f
+                        val isPeak = r >= rows - 2
+                        val dotColor = when {
+                            !lit -> accentPrimary.copy(alpha = 0.12f)
+                            isPeak -> accentSecondary.copy(alpha = if (isPlaying) 0.98f else 0.45f)
+                            else -> accentPrimary.copy(alpha = if (isPlaying) 0.92f else 0.42f)
+                        }
+                        drawRoundRect(
+                            color = dotColor,
+                            topLeft = Offset(x, y),
+                            size = Size(dotW, dotH),
+                            cornerRadius = dotRadius
+                        )
+                    }
+                }
+            }
+
+            MusicVisualizerStyle.PULSE_RING -> {
+                val centerX = totalW / 2f
+                val centerY = totalH / 2f
+                val bassImpulse = if (isPlaying) {
+                    val s = abs(sin(phaseRad * 1.65f))
+                    (0.32f + 0.68f * s * bassBoostFactor).coerceIn(0.25f, 1f)
+                } else {
+                    0.22f
+                }
+
+                // Symmetric radiating wings + central bass halo
+                val halfWings = (count / 2).coerceAtLeast(8)
+                val wingSpan = (totalW - 28.dp.toPx()).coerceAtLeast(24f) / 2f
+                val slotW = wingSpan / halfWings
+                val barW = (slotW * 0.58f).coerceAtLeast(2.dp.toPx())
+                val radius = CornerRadius(barW / 2f, barW / 2f)
+
+                for (i in 0 until halfWings) {
+                    val distFrac = i.toFloat() / (halfWings - 1).coerceAtLeast(1)
+                    val level = (sampleLevel(i, halfWings) * (1f - distFrac * 0.35f)).coerceIn(0.14f, 1f)
+                    val barH = (totalH * level).coerceAtLeast(4.dp.toPx())
+                    val top = (centerY - barH / 2f).coerceAtLeast(0f)
+                    val rightX = centerX + 12.dp.toPx() + i * slotW
+                    val leftX = centerX - 12.dp.toPx() - i * slotW - barW
+                    val barColor = if (i % 2 == 0) accentPrimary else accentSecondary
+                    val alpha = if (isPlaying) 0.90f - distFrac * 0.25f else 0.38f
+
+                    drawRoundRect(
+                        color = barColor.copy(alpha = alpha),
+                        topLeft = Offset(rightX, top),
+                        size = Size(barW, barH),
+                        cornerRadius = radius
+                    )
+                    drawRoundRect(
+                        color = barColor.copy(alpha = alpha),
+                        topLeft = Offset(leftX, top),
+                        size = Size(barW, barH),
+                        cornerRadius = radius
+                    )
+                }
+
+                val coreRadius = (minOf(totalH, 48.dp.toPx()) * 0.42f * (0.65f + 0.35f * bassImpulse))
+                    .coerceAtLeast(5.dp.toPx())
+                drawCircle(
+                    color = accentSecondary.copy(alpha = if (isPlaying) 0.28f else 0.14f),
+                    radius = coreRadius * 1.45f,
+                    center = Offset(centerX, centerY)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accentSecondary, accentPrimary),
+                        center = Offset(centerX, centerY),
+                        radius = coreRadius
                     ),
-                    startY = top,
-                    endY = totalH
-                ),
-                topLeft = Offset(x, top),
-                size = Size(barW, barH),
-                cornerRadius = radius
-            )
+                    radius = coreRadius,
+                    center = Offset(centerX, centerY)
+                )
+            }
         }
     }
 }
@@ -175,6 +358,7 @@ fun LyricsPanel(
     media: MediaPlayerUiState,
     isPlaying: Boolean,
     isMaximized: Boolean,
+    visualizerStyle: MusicVisualizerStyle = MusicVisualizerStyle.BARS,
     equalizer: CarEqualizerUiState? = null,
     onGrantNotificationAccess: () -> Unit,
     onOpenMusicApp: () -> Unit,
@@ -248,7 +432,7 @@ fun LyricsPanel(
                     Text(
                         text = stringResource(R.string.lyrics_panel_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -306,7 +490,7 @@ fun LyricsPanel(
                             Text(
                                 text = stringResource(R.string.lyrics_loading),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -381,7 +565,7 @@ fun LyricsPanel(
                                         text = lineText,
                                         style = uniformLyricStyle,
                                         color = if (isIntroPending) {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
                                         } else {
                                             MaterialTheme.colorScheme.primary
                                         },
@@ -401,6 +585,7 @@ fun LyricsPanel(
 
                             MusicSpectrumVisualizer(
                                 isPlaying = isPlaying,
+                                style = visualizerStyle,
                                 equalizer = equalizer,
                                 playbackSpeed = media.playbackSpeed,
                                 barCount = 30,
@@ -439,7 +624,7 @@ fun LyricsPanel(
                                         stringResource(R.string.lyrics_not_found)
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                     textAlign = TextAlign.Center
                                 )
                                 FilledTonalButton(
@@ -451,6 +636,7 @@ fun LyricsPanel(
                             }
                             MusicSpectrumVisualizer(
                                 isPlaying = isPlaying,
+                                style = visualizerStyle,
                                 equalizer = equalizer,
                                 playbackSpeed = media.playbackSpeed,
                                 barCount = 28,
@@ -483,7 +669,7 @@ fun LyricsPanel(
                                 Text(
                                     text = stringResource(R.string.lyrics_empty_no_track),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                     textAlign = TextAlign.Center
                                 )
                                 if (!media.hasNotificationAccess) {
@@ -510,6 +696,7 @@ fun LyricsPanel(
                             }
                             MusicSpectrumVisualizer(
                                 isPlaying = isPlaying,
+                                style = visualizerStyle,
                                 equalizer = equalizer,
                                 playbackSpeed = media.playbackSpeed,
                                 barCount = 28,

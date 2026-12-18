@@ -15,7 +15,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,16 +85,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -116,8 +115,11 @@ import com.example.launcher.EqualizerPreset
 import com.example.launcher.LauncherUiState
 import com.example.launcher.MediaPlayerUiState
 import com.example.launcher.MediaTransportSource
+import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
+import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
+import com.example.ui.theme.MusicVisualizerStyle
 import com.example.ui.theme.effectiveCardSurfaceColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -153,6 +155,7 @@ fun HomeScreen(
     onSaveOdometerLayout: (Float, Float, Float, Float) -> Unit,
     onResetOdometerLayout: () -> Unit,
     onChangeOdometerDisplayMode: (OdometerDisplayMode) -> Unit,
+    onChangeOdometerBackgroundStyle: (OdometerBackgroundStyle) -> Unit = {},
     onToggleEqualizerEnabled: () -> Unit,
     onSelectEqualizerPreset: (EqualizerPreset) -> Unit,
     onCycleEqualizerPreset: () -> Unit,
@@ -187,17 +190,15 @@ fun HomeScreen(
     onGestureLockChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    @Suppress("UNUSED_VARIABLE")
-    val unusedTripReset = onResetTripOdometer
     val media = uiState.media
     val audio = uiState.audio
     val isPlaying = media.isPlaying || audio.isMusicActive
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
     val visibleCards = uiState.settings.visibleCards()
 
     var activeLayouts by remember { mutableStateOf(CardLayoutSolver.DEFAULT_LAYOUTS) }
     var maximizedCard by remember { mutableStateOf<DashboardCard?>(null) }
+    var activeOptionsCard by remember { mutableStateOf<DashboardCard?>(null) }
     var showInlineLyrics by remember { mutableStateOf(false) }
     var cardOrder by remember {
         mutableStateOf(
@@ -222,6 +223,7 @@ fun HomeScreen(
 
     fun handleRemoveCard(card: DashboardCard) {
         if (maximizedCard == card) maximizedCard = null
+        if (activeOptionsCard == card) activeOptionsCard = null
         if (movingCard == card) movingCard = null
         if (resizingCard == card) resizingCard = null
         onRemoveCard(card)
@@ -230,6 +232,9 @@ fun HomeScreen(
     LaunchedEffect(visibleCards) {
         if (maximizedCard != null && maximizedCard !in visibleCards) {
             maximizedCard = null
+        }
+        if (activeOptionsCard != null && activeOptionsCard !in visibleCards) {
+            activeOptionsCard = null
         }
     }
 
@@ -318,9 +323,13 @@ fun HomeScreen(
         )
     }
 
-    BackHandler(enabled = !showMessagesOverlay && (maximizedCard != null || showInlineLyrics)) {
+    BackHandler(
+        enabled = !showMessagesOverlay &&
+            (activeOptionsCard != null || maximizedCard != null || showInlineLyrics)
+    ) {
         when {
             showInlineLyrics -> showInlineLyrics = false
+            activeOptionsCard != null -> activeOptionsCard = null
             maximizedCard != null -> maximizedCard = null
         }
     }
@@ -366,40 +375,32 @@ fun HomeScreen(
     val isLightBackdrop = uiState.settings.themeMode == LauncherThemeMode.LIGHT
     val cardOpacity = uiState.settings.cardOpacity
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                val glowRadius = size.maxDimension * 0.65f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            backdropPrimary.copy(alpha = if (isLightBackdrop) 0.16f else 0.18f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.16f, size.height * 0.22f),
-                        radius = glowRadius
-                    ),
-                    radius = glowRadius,
-                    center = Offset(size.width * 0.16f, size.height * 0.22f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            backdropSecondary.copy(alpha = if (isLightBackdrop) 0.14f else 0.15f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.84f, size.height * 0.78f),
-                        radius = glowRadius
-                    ),
-                    radius = glowRadius,
-                    center = Offset(size.width * 0.84f, size.height * 0.78f)
-                )
+            .pointerInput(activeOptionsCard) {
+                if (activeOptionsCard != null) {
+                    detectTapGestures(onTap = { activeOptionsCard = null })
+                }
             }
-            .padding(horizontal = outerPadH, vertical = outerPadV),
-        contentAlignment = Alignment.TopStart
     ) {
+        DashboardWallpaperBackdrop(
+            backgroundStyle = uiState.settings.backgroundStyle,
+            customWallpaperBitmap = uiState.customWallpaperBitmap,
+            isLightTheme = isLightBackdrop,
+            primaryColor = backdropPrimary,
+            secondaryColor = backdropSecondary,
+            surfaceBaseColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = outerPadH, vertical = outerPadV),
+            contentAlignment = Alignment.TopStart
+        ) {
         val availWidth = maxWidth
         val availHeight = maxHeight
 
@@ -783,6 +784,7 @@ fun HomeScreen(
                 isResizing = resizingCard == DashboardCard.CLOCK,
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isMaximized = isClockMaximized,
+                showOptions = activeOptionsCard == DashboardCard.CLOCK,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
@@ -792,6 +794,10 @@ fun HomeScreen(
                     maximizedCard = if (maximize) DashboardCard.CLOCK else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.CLOCK) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.CLOCK },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.CLOCK) activeOptionsCard = null
+                },
                 onStartMove = { startMove(DashboardCard.CLOCK) },
                 onDragMove = { dx, dy -> dragMove(DashboardCard.CLOCK, dx, dy) },
                 onEndMove = { endMove(DashboardCard.CLOCK) },
@@ -814,6 +820,7 @@ fun HomeScreen(
                 isResizing = resizingCard == DashboardCard.PHOTOS,
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isMaximized = isPhotosMaximized,
+                showOptions = activeOptionsCard == DashboardCard.PHOTOS,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
@@ -823,6 +830,10 @@ fun HomeScreen(
                     maximizedCard = if (maximize) DashboardCard.PHOTOS else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.PHOTOS) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.PHOTOS },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.PHOTOS) activeOptionsCard = null
+                },
                 onAddPhotos = onAddPhotos,
                 onNextPhoto = onNextPhoto,
                 onTogglePaused = onTogglePhotosPaused,
@@ -852,6 +863,7 @@ fun HomeScreen(
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isDarkTheme = uiState.settings.themeMode != LauncherThemeMode.LIGHT,
                 isMaximized = isMapsMaximized,
+                showOptions = activeOptionsCard == DashboardCard.MAPS,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
@@ -861,6 +873,10 @@ fun HomeScreen(
                     maximizedCard = if (maximize) DashboardCard.MAPS else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.MAPS) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.MAPS },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.MAPS) activeOptionsCard = null
+                },
                 onSearchQuery = onSearchOnMaps,
                 onClearRoute = onClearMapRoute,
                 onToggleLayer = onToggleMapsLayer,
@@ -891,6 +907,7 @@ fun HomeScreen(
                 isResizing = resizingCard == DashboardCard.ANDROID_AUTO,
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isMaximized = isAndroidAutoMaximized,
+                showOptions = activeOptionsCard == DashboardCard.ANDROID_AUTO,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
@@ -900,6 +917,10 @@ fun HomeScreen(
                     maximizedCard = if (maximize) DashboardCard.ANDROID_AUTO else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.ANDROID_AUTO) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.ANDROID_AUTO },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.ANDROID_AUTO) activeOptionsCard = null
+                },
                 onLaunchAndroidAuto = onLaunchAndroidAuto,
                 onSelectPackage = onSelectAndroidAutoPackage,
                 onSelectLaunchMode = onSelectAndroidAutoLaunchMode,
@@ -921,21 +942,29 @@ fun HomeScreen(
             OdometerCard(
                 odometerState = uiState.odometer,
                 displayMode = uiState.settings.odometerDisplayMode,
+                backgroundStyle = uiState.settings.odometerBackgroundStyle,
                 layout = activeLayouts.getValue(DashboardCard.ODOMETER),
                 isMoving = movingCard == DashboardCard.ODOMETER,
                 isResizing = resizingCard == DashboardCard.ODOMETER,
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isMaximized = isOdometerMaximized,
+                showOptions = activeOptionsCard == DashboardCard.ODOMETER,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
                 minHeightPx = minHeightPx,
                 onChangeDisplayMode = onChangeOdometerDisplayMode,
+                onChangeBackgroundStyle = onChangeOdometerBackgroundStyle,
+                onResetTrip = onResetTripOdometer,
                 onToggleMaximize = { maximize ->
                     bringToFront(DashboardCard.ODOMETER)
                     maximizedCard = if (maximize) DashboardCard.ODOMETER else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.ODOMETER) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.ODOMETER },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.ODOMETER) activeOptionsCard = null
+                },
                 onRequestGpsPermission = onRefreshMapsLocation,
                 onStartMove = { startMove(DashboardCard.ODOMETER) },
                 onDragMove = { dx, dy -> dragMove(DashboardCard.ODOMETER, dx, dy) },
@@ -961,6 +990,7 @@ fun HomeScreen(
                 isResizing = resizingCard == DashboardCard.NOTIFICATIONS,
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isMaximized = isNotificationsMaximized,
+                showOptions = activeOptionsCard == DashboardCard.NOTIFICATIONS,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
@@ -970,6 +1000,10 @@ fun HomeScreen(
                     maximizedCard = if (maximize) DashboardCard.NOTIFICATIONS else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.NOTIFICATIONS) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.NOTIFICATIONS },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.NOTIFICATIONS) activeOptionsCard = null
+                },
                 onGrantNotificationAccess = onGrantNotificationAccess,
                 onClearAll = onClearChatNotifications,
                 onOpenInbox = { onToggleMessagesOverlay(true) },
@@ -996,6 +1030,7 @@ fun HomeScreen(
                 isResizing = resizingCard == DashboardCard.EQUALIZER,
                 isNeonAccent = uiState.settings.accentStyle.isNeon,
                 isMaximized = isEqualizerMaximized,
+                showOptions = activeOptionsCard == DashboardCard.EQUALIZER,
                 availWidthPx = availWidthPx,
                 availHeightPx = availHeightPx,
                 minWidthPx = minWidthPx,
@@ -1005,6 +1040,10 @@ fun HomeScreen(
                     maximizedCard = if (maximize) DashboardCard.EQUALIZER else null
                 },
                 onBringToFront = { bringToFront(DashboardCard.EQUALIZER) },
+                onOpenOptions = { activeOptionsCard = DashboardCard.EQUALIZER },
+                onCloseOptions = {
+                    if (activeOptionsCard == DashboardCard.EQUALIZER) activeOptionsCard = null
+                },
                 onToggleEnabled = onToggleEqualizerEnabled,
                 onSelectPreset = onSelectEqualizerPreset,
                 onCyclePreset = onCycleEqualizerPreset,
@@ -1027,6 +1066,7 @@ fun HomeScreen(
         }
 
         if (uiState.settings.showPlayerCard) {
+        val isPlayerOptionsOpen = activeOptionsCard == DashboardCard.PLAYER
         Surface(
             color = effectiveCardSurfaceColor(
                 baseColor = MaterialTheme.colorScheme.surface,
@@ -1042,7 +1082,7 @@ fun HomeScreen(
                 .zIndex(playerZ)
                 .offset { IntOffset(offsetXPx, offsetYPx) }
                 .size(width = cardWidth, height = cardHeight)
-                .pointerInput(Unit) {
+                .pointerInput(isPlayerMaximized) {
                     detectTapGestures(
                         onTap = {
                             bringToFront(DashboardCard.PLAYER)
@@ -1056,25 +1096,19 @@ fun HomeScreen(
                         }
                     )
                 }
-                .pointerInput(Unit) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = {
-                            currentStartPlayerMove()
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDragEnd = { currentEndPlayerMove() },
-                        onDragCancel = { currentEndPlayerMove() },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            currentDragPlayerMove(dragAmount.x, dragAmount.y)
-                        }
-                    )
-                }
+                .cardLongPressOptionsAndDrag(
+                    onLongPressOptions = {
+                        bringToFront(DashboardCard.PLAYER)
+                        activeOptionsCard = DashboardCard.PLAYER
+                    },
+                    onStartMove = { currentStartPlayerMove() },
+                    onDragMove = { dx, dy -> currentDragPlayerMove(dx, dy) },
+                    onEndMove = { currentEndPlayerMove() }
+                )
                 .testTag("bluetooth_music_player_card")
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val isSmallArtCard = !isPlayerMaximized && (activeWidthFrac <= 0.305f || activeHeightFrac <= 0.305f)
-                val hasFullCardArt = isSmallArtCard && media.albumArt != null
+                val hasFullCardArt = !isPlayerMaximized && media.albumArt != null
                 val showSplitLyrics = isPlayerMaximized && maxWidth >= 520.dp
                 val controlsWidth = if (showSplitLyrics) maxWidth * 0.46f else maxWidth
                 val scale = minOf(controlsWidth / 540.dp, maxHeight / 270.dp).coerceIn(0.55f, 1.55f)
@@ -1098,9 +1132,9 @@ fun HomeScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.Black.copy(alpha = 0.44f),
-                                        Color.Black.copy(alpha = 0.56f),
-                                        Color.Black.copy(alpha = 0.78f)
+                                        Color.Black.copy(alpha = 0.52f),
+                                        Color.Black.copy(alpha = 0.64f),
+                                        Color.Black.copy(alpha = 0.84f)
                                     )
                                 )
                             )
@@ -1152,14 +1186,19 @@ fun HomeScreen(
                             media = media,
                             audio = audio,
                             equalizer = uiState.equalizer,
+                            visualizerStyle = uiState.settings.musicVisualizerStyle,
                             isPlaying = isPlaying,
                             showInlineLyrics = true,
                             isMaximizedMode = true,
                             isFullBleedBgArt = false,
+                            showOptions = isPlayerOptionsOpen,
                             scale = scale,
                             reserveResizeCornerSpace = false,
                             moveHandle = playerMoveHandle,
                             onToggleInlineLyrics = { maximizedCard = null },
+                            onCloseOptions = {
+                                if (activeOptionsCard == DashboardCard.PLAYER) activeOptionsCard = null
+                            },
                             onMediaPrevious = onMediaPrevious,
                             onMediaPlayPause = onMediaPlayPause,
                             onMediaNext = onMediaNext,
@@ -1186,6 +1225,7 @@ fun HomeScreen(
                                 lyricsState = uiState.lyrics,
                                 media = media,
                                 equalizer = uiState.equalizer,
+                                visualizerStyle = uiState.settings.musicVisualizerStyle,
                                 isPlaying = isPlaying,
                                 isMaximized = isPlayerMaximized,
                                 onGrantNotificationAccess = onGrantNotificationAccess,
@@ -1212,7 +1252,7 @@ fun HomeScreen(
                             Text(
                                 text = media.trackTitle ?: stringResource(R.string.bt_player_title),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (hasFullCardArt) Color.White else MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -1236,6 +1276,7 @@ fun HomeScreen(
                             lyricsState = uiState.lyrics,
                             media = media,
                             equalizer = uiState.equalizer,
+                            visualizerStyle = uiState.settings.musicVisualizerStyle,
                             isPlaying = isPlaying,
                             isMaximized = true,
                             onGrantNotificationAccess = onGrantNotificationAccess,
@@ -1258,12 +1299,14 @@ fun HomeScreen(
                             media = media,
                             audio = audio,
                             equalizer = uiState.equalizer,
+                            visualizerStyle = uiState.settings.musicVisualizerStyle,
                             isPlaying = isPlaying,
                             showInlineLyrics = showInlineLyrics,
                             isMaximizedMode = isPlayerMaximized,
                             isFullBleedBgArt = hasFullCardArt,
+                            showOptions = isPlayerOptionsOpen,
                             scale = scale,
-                            reserveResizeCornerSpace = !isPlayerMaximized,
+                            reserveResizeCornerSpace = !isPlayerMaximized && (isPlayerOptionsOpen || isPlayerResizing),
                             moveHandle = playerMoveHandle,
                             onToggleInlineLyrics = {
                                 if (isPlayerMaximized) {
@@ -1271,6 +1314,9 @@ fun HomeScreen(
                                 } else {
                                     showInlineLyrics = !showInlineLyrics
                                 }
+                            },
+                            onCloseOptions = {
+                                if (activeOptionsCard == DashboardCard.PLAYER) activeOptionsCard = null
                             },
                             onMediaPrevious = onMediaPrevious,
                             onMediaPlayPause = onMediaPlayPause,
@@ -1293,6 +1339,7 @@ fun HomeScreen(
                                 lyricsState = uiState.lyrics,
                                 media = media,
                                 equalizer = uiState.equalizer,
+                                visualizerStyle = uiState.settings.musicVisualizerStyle,
                                 isPlaying = isPlaying,
                                 isMaximized = isPlayerMaximized,
                                 onGrantNotificationAccess = onGrantNotificationAccess,
@@ -1349,7 +1396,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                } else if (isPlayerMaximized) {
+                } else if (isPlayerMaximized && isPlayerOptionsOpen) {
                     Surface(
                         onClick = { maximizedCard = null },
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1380,62 +1427,245 @@ fun HomeScreen(
                     }
                 }
 
-                // Corner Resize Grip
-                val resizeDesc = stringResource(R.string.player_resize_cd)
-                val gripColor = when {
-                    isPlayerResizing -> MaterialTheme.colorScheme.primary
-                    hasFullCardArt -> Color.White.copy(alpha = 0.85f)
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                }
+                if (isPlayerOptionsOpen || isPlayerResizing) {
+                    // Corner Resize Grip
+                    val resizeDesc = stringResource(R.string.player_resize_cd)
+                    val gripColor = when {
+                        isPlayerResizing -> MaterialTheme.colorScheme.primary
+                        hasFullCardArt -> Color.White.copy(alpha = 0.85f)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(48.dp)
-                        .semantics { contentDescription = resizeDesc }
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onDoubleTap = { currentResetPlayer() }
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectDragGestures(
-                                onDragStart = { currentStartPlayerResize() },
-                                onDragEnd = { currentEndPlayerResize() },
-                                onDragCancel = { currentEndPlayerResize() },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    currentDragPlayerResize(dragAmount.x, dragAmount.y)
-                                }
-                            )
-                        }
-                        .testTag("card_resize_handle"),
-                    contentAlignment = Alignment.BottomEnd
-                ) {
-                    Canvas(
+                    Box(
                         modifier = Modifier
-                            .padding(10.dp)
-                            .size(16.dp)
+                            .align(Alignment.BottomEnd)
+                            .size(48.dp)
+                            .semantics { contentDescription = resizeDesc }
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onDoubleTap = { currentResetPlayer() }
+                                )
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragStart = { currentStartPlayerResize() },
+                                    onDragEnd = { currentEndPlayerResize() },
+                                    onDragCancel = { currentEndPlayerResize() },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        currentDragPlayerResize(dragAmount.x, dragAmount.y)
+                                    }
+                                )
+                            }
+                            .testTag("card_resize_handle"),
+                        contentAlignment = Alignment.BottomEnd
                     ) {
-                        val strokePx = 2.2.dp.toPx()
-                        drawLine(
-                            color = gripColor,
-                            start = Offset(size.width * 0.2f, size.height),
-                            end = Offset(size.width, size.height * 0.2f),
-                            strokeWidth = strokePx,
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = gripColor,
-                            start = Offset(size.width * 0.6f, size.height),
-                            end = Offset(size.width, size.height * 0.6f),
-                            strokeWidth = strokePx,
-                            cap = StrokeCap.Round
-                        )
+                        Canvas(
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(16.dp)
+                        ) {
+                            val strokePx = 2.2.dp.toPx()
+                            drawLine(
+                                color = gripColor,
+                                start = Offset(size.width * 0.2f, size.height),
+                                end = Offset(size.width, size.height * 0.2f),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = gripColor,
+                                start = Offset(size.width * 0.6f, size.height),
+                                end = Offset(size.width, size.height * 0.6f),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round
+                            )
+                        }
                     }
                 }
             }
         }
+        }
+    }
+    }
+}
+
+@Composable
+private fun DashboardWallpaperBackdrop(
+    backgroundStyle: LauncherBackgroundStyle,
+    customWallpaperBitmap: ImageBitmap?,
+    isLightTheme: Boolean,
+    primaryColor: Color,
+    secondaryColor: Color,
+    surfaceBaseColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val activeStyle = if (backgroundStyle == LauncherBackgroundStyle.CUSTOM_PHOTO && customWallpaperBitmap == null) {
+        LauncherBackgroundStyle.THEME_GLOW
+    } else {
+        backgroundStyle
+    }
+
+    Box(modifier = modifier.background(surfaceBaseColor)) {
+        when (activeStyle) {
+            LauncherBackgroundStyle.THEME_GLOW -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val glowRadius = size.maxDimension * 0.65f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = if (isLightTheme) 0.16f else 0.18f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.16f, size.height * 0.22f),
+                            radius = glowRadius
+                        ),
+                        radius = glowRadius,
+                        center = Offset(size.width * 0.16f, size.height * 0.22f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                secondaryColor.copy(alpha = if (isLightTheme) 0.14f else 0.15f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.84f, size.height * 0.78f),
+                            radius = glowRadius
+                        ),
+                        radius = glowRadius,
+                        center = Offset(size.width * 0.84f, size.height * 0.78f)
+                    )
+                }
+            }
+            LauncherBackgroundStyle.MIDNIGHT_CIRCUIT -> {
+                Image(
+                    painter = painterResource(R.drawable.img_bg_midnight_circuit_1797624956714),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            LauncherBackgroundStyle.CARBON_AMBER -> {
+                Image(
+                    painter = painterResource(R.drawable.img_bg_carbon_amber_1797624956599),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            LauncherBackgroundStyle.AURORA_DRIVE -> {
+                Image(
+                    painter = painterResource(R.drawable.img_bg_aurora_drive_1797624957049),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            LauncherBackgroundStyle.MINIMAL_HORIZON -> {
+                Image(
+                    painter = painterResource(R.drawable.img_bg_minimal_horizon_1797624957407),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            LauncherBackgroundStyle.CYBER_GRID -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val horizonY = h * 0.36f
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                surfaceBaseColor,
+                                primaryColor.copy(alpha = if (isLightTheme) 0.14f else 0.22f),
+                                surfaceBaseColor
+                            )
+                        )
+                    )
+                    drawLine(
+                        color = primaryColor.copy(alpha = 0.55f),
+                        start = Offset(0f, horizonY),
+                        end = Offset(w, horizonY),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                    val cols = 14
+                    val vanishX = w * 0.5f
+                    for (i in 0..cols) {
+                        val bottomX = (i.toFloat() / cols) * w * 1.4f - w * 0.2f
+                        val topX = vanishX + (bottomX - vanishX) * 0.12f
+                        drawLine(
+                            color = primaryColor.copy(alpha = 0.24f),
+                            start = Offset(topX, horizonY),
+                            end = Offset(bottomX, h),
+                            strokeWidth = 1.2.dp.toPx()
+                        )
+                    }
+                    val rows = 8
+                    for (r in 1..rows) {
+                        val frac = (r.toFloat() / rows)
+                        val y = horizonY + (h - horizonY) * (frac * frac)
+                        drawLine(
+                            color = secondaryColor.copy(alpha = 0.20f + 0.15f * frac),
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
+            }
+            LauncherBackgroundStyle.CARBON_MESH -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cell = 16.dp.toPx()
+                    val cols = (size.width / cell).toInt() + 1
+                    val rows = (size.height / cell).toInt() + 1
+                    val darkTile = if (isLightTheme) Color(0xFFDCE2E8) else Color(0xFF0E1217)
+                    val lightTile = if (isLightTheme) Color(0xFFCBD4DD) else Color(0xFF1A2028)
+                    for (r in 0..rows) {
+                        for (c in 0..cols) {
+                            val isAlt = (r + c) % 2 == 0
+                            drawRect(
+                                color = if (isAlt) darkTile else lightTile,
+                                topLeft = Offset(c * cell, r * cell),
+                                size = Size(cell, cell)
+                            )
+                        }
+                    }
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(primaryColor.copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, size.height * 0.5f),
+                            radius = size.maxDimension * 0.65f
+                        ),
+                        radius = size.maxDimension * 0.65f,
+                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    )
+                }
+            }
+            LauncherBackgroundStyle.CUSTOM_PHOTO -> {
+                if (customWallpaperBitmap != null) {
+                    Image(
+                        bitmap = customWallpaperBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        if (activeStyle != LauncherBackgroundStyle.THEME_GLOW &&
+            activeStyle != LauncherBackgroundStyle.CYBER_GRID &&
+            activeStyle != LauncherBackgroundStyle.CARBON_MESH
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isLightTheme) Color.White.copy(alpha = 0.24f)
+                        else Color.Black.copy(alpha = 0.28f)
+                    )
+            )
         }
     }
 }
@@ -1445,14 +1675,17 @@ private fun PlayerControlsPane(
     media: MediaPlayerUiState,
     audio: CarAudioSnapshot,
     equalizer: CarEqualizerUiState,
+    visualizerStyle: MusicVisualizerStyle,
     isPlaying: Boolean,
     showInlineLyrics: Boolean,
     isMaximizedMode: Boolean,
     isFullBleedBgArt: Boolean,
+    showOptions: Boolean,
     scale: Float,
     reserveResizeCornerSpace: Boolean,
     moveHandle: @Composable () -> Unit,
     onToggleInlineLyrics: () -> Unit,
+    onCloseOptions: () -> Unit,
     onMediaPrevious: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
@@ -1489,8 +1722,8 @@ private fun PlayerControlsPane(
         }
     }
 
-    val titleColor = if (isFullBleedBgArt) Color.White else MaterialTheme.colorScheme.onSurface
-    val subtitleColor = if (isFullBleedBgArt) Color.White.copy(alpha = 0.84f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val titleColor = MaterialTheme.colorScheme.primary
+    val subtitleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.84f)
     val secondarySurfaceColor = if (isFullBleedBgArt) {
         Color.Black.copy(alpha = 0.45f)
     } else {
@@ -1500,6 +1733,7 @@ private fun PlayerControlsPane(
 
     @Composable
     fun HeaderBar() {
+        if (!showOptions) return
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1602,7 +1836,7 @@ private fun PlayerControlsPane(
                         Icon(
                             imageVector = Icons.Outlined.LibraryMusic,
                             contentDescription = stringResource(R.string.bt_lyrics_button),
-                            tint = if (isFullBleedBgArt && !showInlineLyrics) Color.White else MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size((14f * scale).dp)
                         )
                         Text(
@@ -1611,7 +1845,7 @@ private fun PlayerControlsPane(
                                 fontSize = (11.5f * scale).sp,
                                 lineHeight = (14f * scale).sp
                             ),
-                            color = if (isFullBleedBgArt && !showInlineLyrics) Color.White else MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1631,6 +1865,11 @@ private fun PlayerControlsPane(
                         modifier = Modifier.size((15f * scale).dp)
                     )
                 }
+
+                CardOptionsDoneChip(
+                    onClick = onCloseOptions,
+                    modifier = Modifier.testTag("player_options_done_button")
+                )
             }
         }
     }
@@ -1788,9 +2027,10 @@ private fun PlayerControlsPane(
             MusicSpectrumVisualizer(
                 isPlaying = isPlaying,
                 equalizer = equalizer,
+                style = visualizerStyle,
                 playbackSpeed = media.playbackSpeed,
                 barCount = if (isMaximizedMode) 28 else 22,
-                accentPrimary = if (isFullBleedBgArt) Color.White else MaterialTheme.colorScheme.primary,
+                accentPrimary = MaterialTheme.colorScheme.primary,
                 accentSecondary = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1889,10 +2129,10 @@ private fun PlayerControlsPane(
                             Icons.AutoMirrored.Rounded.VolumeUp
                         },
                         contentDescription = stringResource(R.string.car_mute_cd),
-                        tint = when {
-                            audio.isMuted -> MaterialTheme.colorScheme.error
-                            isFullBleedBgArt -> Color.White
-                            else -> MaterialTheme.colorScheme.primary
+                        tint = if (audio.isMuted) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
                         },
                         modifier = Modifier.size(volIconSize)
                     )

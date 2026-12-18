@@ -35,6 +35,16 @@ class PhotoRepository(private val context: Context) {
     @Volatile
     private var cachedBitmap: ImageBitmap? = null
 
+    @Volatile
+    private var cachedWallpaperPath: String? = null
+
+    @Volatile
+    private var cachedWallpaperBitmap: ImageBitmap? = null
+
+    private val wallpaperFile: File by lazy {
+        File(context.filesDir, "velo_wallpaper.jpg")
+    }
+
     suspend fun importPhotosFromUris(
         uris: List<Uri>,
         existingPaths: List<String>
@@ -117,12 +127,67 @@ class PhotoRepository(private val context: Context) {
         }.take(MAX_PHOTOS)
     }
 
+    suspend fun importWallpaperFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+        val saved = copyDownscaledJpegToFile(
+            uri = uri,
+            outFile = wallpaperFile,
+            maxEdgePx = WALLPAPER_MAX_EDGE_PX,
+            quality = WALLPAPER_JPEG_QUALITY
+        )
+        if (saved != null) {
+            cachedWallpaperPath = null
+            cachedWallpaperBitmap = null
+        }
+        saved
+    }
+
+    suspend fun loadWallpaperBitmap(path: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        if (path.isBlank()) return@withContext null
+        if (cachedWallpaperPath == path && cachedWallpaperBitmap != null) {
+            return@withContext cachedWallpaperBitmap
+        }
+        val file = File(path)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+            return@withContext null
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inMutable = false
+        }
+        val bitmap = runCatching {
+            BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+        }.getOrNull() ?: return@withContext null
+
+        val imageBitmap = bitmap.asImageBitmap()
+        cachedWallpaperPath = path
+        cachedWallpaperBitmap = imageBitmap
+        imageBitmap
+    }
+
+    suspend fun clearWallpaper() = withContext(Dispatchers.IO) {
+        cachedWallpaperPath = null
+        cachedWallpaperBitmap = null
+        runCatching { wallpaperFile.delete() }
+    }
+
     fun trimMemory() {
         cachedPath = null
         cachedBitmap = null
+        cachedWallpaperPath = null
+        cachedWallpaperBitmap = null
     }
 
     private fun copyDownscaledJpeg(uri: Uri): String? {
+        val outFile = File(photosDir, "photo_${UUID.randomUUID()}.jpg")
+        return copyDownscaledJpegToFile(uri, outFile, MAX_IMAGE_EDGE_PX, JPEG_QUALITY)
+    }
+
+    private fun copyDownscaledJpegToFile(
+        uri: Uri,
+        outFile: File,
+        maxEdgePx: Int,
+        quality: Int
+    ): String? {
         val resolver = context.contentResolver
         return try {
             val boundsOpts = BitmapFactory.Options().apply {
@@ -136,8 +201,8 @@ class PhotoRepository(private val context: Context) {
             if (srcW <= 0 || srcH <= 0) return null
 
             var sampleSize = 1
-            while ((srcW / sampleSize) > MAX_IMAGE_EDGE_PX * 2 ||
-                (srcH / sampleSize) > MAX_IMAGE_EDGE_PX * 2
+            while ((srcW / sampleSize) > maxEdgePx * 2 ||
+                (srcH / sampleSize) > maxEdgePx * 2
             ) {
                 sampleSize *= 2
             }
@@ -155,13 +220,13 @@ class PhotoRepository(private val context: Context) {
             } ?: 0
 
             val longest = maxOf(bitmap.width, bitmap.height)
-            if (rotationDegrees != 0 || longest > MAX_IMAGE_EDGE_PX) {
+            if (rotationDegrees != 0 || longest > maxEdgePx) {
                 val matrix = Matrix()
                 if (rotationDegrees != 0) {
                     matrix.postRotate(rotationDegrees.toFloat())
                 }
-                if (longest > MAX_IMAGE_EDGE_PX) {
-                    val scale = MAX_IMAGE_EDGE_PX.toFloat() / longest.toFloat()
+                if (longest > maxEdgePx) {
+                    val scale = maxEdgePx.toFloat() / longest.toFloat()
                     matrix.postScale(scale, scale)
                 }
                 val transformed = Bitmap.createBitmap(
@@ -179,9 +244,9 @@ class PhotoRepository(private val context: Context) {
                 }
             }
 
-            val outFile = File(photosDir, "photo_${UUID.randomUUID()}.jpg")
+            outFile.parentFile?.mkdirs()
             FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, fos)
             }
             bitmap.recycle()
             if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
@@ -210,6 +275,8 @@ class PhotoRepository(private val context: Context) {
         const val MAX_PHOTOS = 15
         const val MAX_IMAGE_EDGE_PX = 960
         const val JPEG_QUALITY = 82
+        const val WALLPAPER_MAX_EDGE_PX = 1280
+        const val WALLPAPER_JPEG_QUALITY = 86
         const val MIN_INTERVAL_SECONDS = 3
         const val MAX_INTERVAL_SECONDS = 3600
         const val DEFAULT_INTERVAL_SECONDS = 10

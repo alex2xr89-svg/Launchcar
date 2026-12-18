@@ -12,7 +12,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +95,7 @@ import com.example.ui.theme.effectiveCardSurfaceColor
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.MapsInitializer
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -123,12 +123,15 @@ fun GoogleMapsCard(
     isNeonAccent: Boolean,
     isDarkTheme: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     availWidthPx: Float,
     availHeightPx: Float,
     minWidthPx: Float,
     minHeightPx: Float,
     onToggleMaximize: (Boolean) -> Unit,
     onBringToFront: () -> Unit,
+    onOpenOptions: () -> Unit,
+    onCloseOptions: () -> Unit,
     onSearchQuery: (String) -> Unit,
     onClearRoute: () -> Unit,
     onToggleLayer: () -> Unit,
@@ -162,6 +165,8 @@ fun GoogleMapsCard(
     val currentOnResetLayout by rememberUpdatedState(onResetLayout)
     val currentOnToggleMaximize by rememberUpdatedState(onToggleMaximize)
     val currentOnBringToFront by rememberUpdatedState(onBringToFront)
+    val currentOnOpenOptions by rememberUpdatedState(onOpenOptions)
+    val currentOnCloseOptions by rememberUpdatedState(onCloseOptions)
 
     var searchInput by remember(mapsState.searchQuery) { mutableStateOf(mapsState.searchQuery) }
 
@@ -231,20 +236,15 @@ fun GoogleMapsCard(
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        currentOnStartMove()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = { currentOnEndMove() },
-                    onDragCancel = { currentOnEndMove() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        currentOnDragMove(dragAmount.x, dragAmount.y)
-                    }
-                )
-            }
+            .cardLongPressOptionsAndDrag(
+                onLongPressOptions = {
+                    currentOnBringToFront()
+                    currentOnOpenOptions()
+                },
+                onStartMove = { currentOnStartMove() },
+                onDragMove = { dx, dy -> currentOnDragMove(dx, dy) },
+                onEndMove = { currentOnEndMove() }
+            )
             .testTag("google_maps_card")
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -343,245 +343,254 @@ fun GoogleMapsCard(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val iconSize = (18f * scale).dp
-                        val btnSize = (36f * scale).dp.coerceAtLeast(34.dp)
-                        val moveDesc = stringResource(R.string.card_move_cd)
-
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .semantics { contentDescription = moveDesc }
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragStart = { currentOnStartMove() },
-                                        onDragEnd = { currentOnEndMove() },
-                                        onDragCancel = { currentOnEndMove() },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            currentOnDragMove(dragAmount.x, dragAmount.y)
-                                        }
-                                    )
-                                }
-                                .testTag("maps_move_handle"),
-                            contentAlignment = Alignment.Center
+                    if (showOptions) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenWith,
-                                contentDescription = moveDesc,
-                                tint = if (isMoving) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
+                            val iconSize = (18f * scale).dp
+                            val btnSize = (36f * scale).dp.coerceAtLeast(34.dp)
+                            val moveDesc = stringResource(R.string.card_move_cd)
 
-                        IconButton(
-                            onClick = {
-                                onBringToFront()
-                                val hasFine = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.ACCESS_FINE_LOCATION
-                                ) == PackageManager.PERMISSION_GRANTED
-                                val hasCoarse = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (hasFine || hasCoarse) {
-                                    onRefreshLocation()
-                                } else {
-                                    permissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                            Manifest.permission.ACCESS_FINE_LOCATION
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .semantics { contentDescription = moveDesc }
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { currentOnStartMove() },
+                                            onDragEnd = { currentOnEndMove() },
+                                            onDragCancel = { currentOnEndMove() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentOnDragMove(dragAmount.x, dragAmount.y)
+                                            }
                                         )
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .size(btnSize)
-                                .testTag("maps_my_location_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MyLocation,
-                                contentDescription = stringResource(R.string.maps_my_location_cd),
-                                tint = if (mapsState.hasLocationPermission) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
+                                    }
+                                    .testTag("maps_move_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = moveDesc,
+                                    tint = if (isMoving) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = {
-                                onBringToFront()
-                                onToggleLayer()
-                            },
-                            modifier = Modifier
-                                .size(btnSize)
-                                .testTag("maps_layer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Layers,
-                                contentDescription = stringResource(R.string.maps_layer_toggle_cd),
-                                tint = if (mapsState.isSatellite) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                onBringToFront()
-                                onOpenNavigation()
-                            },
-                            modifier = Modifier
-                                .size(btnSize)
-                                .testTag("maps_navigate_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Directions,
-                                contentDescription = stringResource(R.string.maps_navigate_cd),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                onBringToFront()
-                                onToggleMaximize(!isMaximized)
-                            },
-                            modifier = Modifier
-                                .size(btnSize)
-                                .testTag("maps_maximize_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isMaximized) {
-                                    Icons.Rounded.CloseFullscreen
-                                } else {
-                                    Icons.Rounded.OpenInFull
+                            IconButton(
+                                onClick = {
+                                    onBringToFront()
+                                    val hasFine = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.ACCESS_FINE_LOCATION
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    val hasCoarse = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasFine || hasCoarse) {
+                                        onRefreshLocation()
+                                    } else {
+                                        permissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                Manifest.permission.ACCESS_FINE_LOCATION
+                                            )
+                                        )
+                                    }
                                 },
-                                contentDescription = stringResource(
-                                    if (isMaximized) R.string.player_restore_size else R.string.maps_maximize_cd
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
+                                modifier = Modifier
+                                    .size(btnSize)
+                                    .testTag("maps_my_location_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = stringResource(R.string.maps_my_location_cd),
+                                    tint = if (mapsState.hasLocationPermission) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = onRemoveCard,
-                            modifier = Modifier
-                                .size(btnSize)
-                                .testTag("maps_remove_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.card_remove_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
+                            IconButton(
+                                onClick = {
+                                    onBringToFront()
+                                    onToggleLayer()
+                                },
+                                modifier = Modifier
+                                    .size(btnSize)
+                                    .testTag("maps_layer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Layers,
+                                    contentDescription = stringResource(R.string.maps_layer_toggle_cd),
+                                    tint = if (mapsState.isSatellite) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    onBringToFront()
+                                    onOpenNavigation()
+                                },
+                                modifier = Modifier
+                                    .size(btnSize)
+                                    .testTag("maps_navigate_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Directions,
+                                    contentDescription = stringResource(R.string.maps_navigate_cd),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    onBringToFront()
+                                    onToggleMaximize(!isMaximized)
+                                },
+                                modifier = Modifier
+                                    .size(btnSize)
+                                    .testTag("maps_maximize_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isMaximized) {
+                                        Icons.Rounded.CloseFullscreen
+                                    } else {
+                                        Icons.Rounded.OpenInFull
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isMaximized) R.string.player_restore_size else R.string.maps_maximize_cd
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onRemoveCard,
+                                modifier = Modifier
+                                    .size(btnSize)
+                                    .testTag("maps_remove_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.card_remove_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            CardOptionsDoneChip(
+                                onClick = { currentOnCloseOptions() },
+                                modifier = Modifier.testTag("maps_options_done_button")
                             )
                         }
                     }
                 }
 
-                // Inline Destination Search Bar
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height((38f * scale).dp.coerceAtLeast(34.dp))
-                ) {
-                    Row(
+                // Inline Destination Search Bar only appears while options are open
+                if (showOptions) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .fillMaxWidth()
+                            .height((38f * scale).dp.coerceAtLeast(34.dp))
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size((17f * scale).dp)
-                        )
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.CenterStart
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (searchInput.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.maps_search_placeholder),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = (12.5f * scale).sp
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size((17f * scale).dp)
+                            )
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (searchInput.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.maps_search_placeholder),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = (12.5f * scale).sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchInput,
+                                    onValueChange = { searchInput = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = (13f * scale).sp,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = {
+                                            focusManager.clearFocus()
+                                            onSearchQuery(searchInput)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("maps_search_input")
                                 )
                             }
-                            BasicTextField(
-                                value = searchInput,
-                                onValueChange = { searchInput = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = (13f * scale).sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
+                            if (searchInput.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        searchInput = ""
                                         focusManager.clearFocus()
-                                        onSearchQuery(searchInput)
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("maps_search_input")
-                            )
-                        }
-                        if (searchInput.isNotEmpty()) {
+                                        onSearchQuery("")
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(28.dp)
+                                        .testTag("maps_search_clear_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.clear_search_cd),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
-                                    searchInput = ""
                                     focusManager.clearFocus()
-                                    onSearchQuery("")
+                                    onSearchQuery(searchInput)
                                 },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .size(28.dp)
-                                    .testTag("maps_search_clear_button")
+                                    .testTag("maps_search_submit_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.clear_search_cd),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.Rounded.Directions,
+                                    contentDescription = stringResource(R.string.maps_search_cd),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
-                        }
-                        IconButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onSearchQuery(searchInput)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(28.dp)
-                                .testTag("maps_search_submit_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Directions,
-                                contentDescription = stringResource(R.string.maps_search_cd),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(17.dp)
-                            )
                         }
                     }
                 }
@@ -590,8 +599,8 @@ fun GoogleMapsCard(
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(
-                        end = if (isMaximized) 0.dp else 18.dp,
-                        bottom = if (isMaximized) 0.dp else 12.dp
+                        end = if (!isMaximized && (showOptions || isResizing)) 18.dp else 0.dp,
+                        bottom = if (!isMaximized && (showOptions || isResizing)) 12.dp else 0.dp
                     )
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -604,8 +613,14 @@ fun GoogleMapsCard(
                         mapsState = mapsState,
                         isDarkTheme = isDarkTheme,
                         isMaximized = isMaximized,
+                        showOptions = showOptions,
                         hasApiKeyConfigured = hasGoogleKey,
                         onBringToFront = onBringToFront,
+                        onLongPressOptions = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnBringToFront()
+                            currentOnOpenOptions()
+                        },
                         onClearRoute = onClearRoute,
                         onGestureLockChanged = onGestureLockChanged,
                         modifier = viewportModifier
@@ -675,7 +690,7 @@ fun GoogleMapsCard(
                         )
                     }
                 }
-            } else if (isMaximized) {
+            } else if (isMaximized && showOptions) {
                 Surface(
                     onClick = { onToggleMaximize(false) },
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -706,62 +721,64 @@ fun GoogleMapsCard(
                 }
             }
 
-            // Corner Resize Grip
-            val resizeDesc = stringResource(R.string.maps_resize_cd)
-            val gripColor = if (isResizing) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            }
+            if (showOptions || isResizing) {
+                // Corner Resize Grip
+                val resizeDesc = stringResource(R.string.maps_resize_cd)
+                val gripColor = if (isResizing) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(48.dp)
-                    .semantics { contentDescription = resizeDesc }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(false)
-                                currentOnResetLayout()
-                            }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { currentOnStartResize() },
-                            onDragEnd = { currentOnEndResize() },
-                            onDragCancel = { currentOnEndResize() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDragResize(dragAmount.x, dragAmount.y)
-                            }
-                        )
-                    }
-                    .testTag("maps_resize_handle"),
-                contentAlignment = Alignment.BottomEnd
-            ) {
-                Canvas(
+                Box(
                     modifier = Modifier
-                        .padding(10.dp)
-                        .size(16.dp)
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                        .semantics { contentDescription = resizeDesc }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(false)
+                                    currentOnResetLayout()
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { currentOnStartResize() },
+                                onDragEnd = { currentOnEndResize() },
+                                onDragCancel = { currentOnEndResize() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDragResize(dragAmount.x, dragAmount.y)
+                                }
+                            )
+                        }
+                        .testTag("maps_resize_handle"),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    val strokePx = 2.2.dp.toPx()
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.2f, size.height),
-                        end = Offset(size.width, size.height * 0.2f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.6f, size.height),
-                        end = Offset(size.width, size.height * 0.6f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
+                    Canvas(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(16.dp)
+                    ) {
+                        val strokePx = 2.2.dp.toPx()
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.2f, size.height),
+                            end = Offset(size.width, size.height * 0.2f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.6f, size.height),
+                            end = Offset(size.width, size.height * 0.6f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }
@@ -773,14 +790,28 @@ private fun GoogleMapsSdkViewport(
     mapsState: CarMapsUiState,
     isDarkTheme: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     hasApiKeyConfigured: Boolean,
     onBringToFront: () -> Unit,
+    onLongPressOptions: () -> Unit,
     onClearRoute: () -> Unit,
     onGestureLockChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    var isMapLoaded by remember { mutableStateOf(false) }
+    var isMapsInitialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            MapsInitializer.initialize(context)
+        }.onSuccess { result ->
+            isMapsInitialized = (result == ConnectionResult.SUCCESS)
+        }
+    }
+
     val initialLat = mapsState.destinationLat ?: mapsState.latitude ?: 19.4326
     val initialLon = mapsState.destinationLng ?: mapsState.longitude ?: -99.1332
     val cameraPositionState = rememberCameraPositionState {
@@ -808,6 +839,8 @@ private fun GoogleMapsSdkViewport(
     }
 
     LaunchedEffect(
+        isMapLoaded,
+        isMapsInitialized,
         mapsState.refreshNonce,
         mapsState.destinationLat,
         mapsState.destinationLng,
@@ -817,25 +850,42 @@ private fun GoogleMapsSdkViewport(
             val bounds = LatLngBounds.Builder().apply {
                 routeLatLngs.forEach { include(it) }
             }.build()
-            val padPx = with(density) { 42.dp.roundToPx() }
-            try {
-                cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, padPx))
-            } catch (_: IllegalStateException) {
-                cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(bounds.center, 12.5f))
+            if (!isMapLoaded || !isMapsInitialized) {
+                cameraPositionState.position = CameraPosition.fromLatLngZoom(bounds.center, 12.5f)
+            } else {
+                val padPx = with(density) { 42.dp.roundToPx() }
+                runCatching {
+                    cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, padPx))
+                }.onFailure {
+                    runCatching {
+                        cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(bounds.center, 12.5f))
+                    }.onFailure {
+                        cameraPositionState.position = CameraPosition.fromLatLngZoom(bounds.center, 12.5f)
+                    }
+                }
             }
         } else {
             val targetLat = mapsState.destinationLat ?: mapsState.latitude
             val targetLon = mapsState.destinationLng ?: mapsState.longitude
             if (targetLat != null && targetLon != null) {
                 val targetZoom = if (mapsState.destinationLat != null) 14.5f else 15.5f
-                runCatching {
-                    cameraPositionState.animate(
-                        CameraUpdateFactory.newLatLngZoom(LatLng(targetLat, targetLon), targetZoom)
-                    )
-                }.onFailure {
-                    cameraPositionState.move(
-                        CameraUpdateFactory.newLatLngZoom(LatLng(targetLat, targetLon), targetZoom)
-                    )
+                val targetLatLng = LatLng(targetLat, targetLon)
+                if (!isMapLoaded || !isMapsInitialized) {
+                    cameraPositionState.position = CameraPosition.fromLatLngZoom(targetLatLng, targetZoom)
+                } else {
+                    runCatching {
+                        cameraPositionState.animate(
+                            CameraUpdateFactory.newLatLngZoom(targetLatLng, targetZoom)
+                        )
+                    }.onFailure {
+                        runCatching {
+                            cameraPositionState.move(
+                                CameraUpdateFactory.newLatLngZoom(targetLatLng, targetZoom)
+                            )
+                        }.onFailure {
+                            cameraPositionState.position = CameraPosition.fromLatLngZoom(targetLatLng, targetZoom)
+                        }
+                    }
                 }
             }
         }
@@ -883,7 +933,9 @@ private fun GoogleMapsSdkViewport(
             cameraPositionState = cameraPositionState,
             properties = mapProperties,
             uiSettings = mapUiSettings,
-            onMapClick = { onBringToFront() }
+            onMapLoaded = { isMapLoaded = true },
+            onMapClick = { onBringToFront() },
+            onMapLongClick = { onLongPressOptions() }
         ) {
             if (routeLatLngs.size >= 2) {
                 Polyline(
@@ -904,6 +956,15 @@ private fun GoogleMapsSdkViewport(
             val gpsLon = mapsState.longitude
             if (gpsLat != null && gpsLon != null) {
                 val gpsLatLng = LatLng(gpsLat, gpsLon)
+                val gpsMarkerIcon = remember(isMapLoaded, isMapsInitialized) {
+                    if (isMapLoaded || isMapsInitialized) {
+                        runCatching {
+                            BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
                 Circle(
                     center = gpsLatLng,
                     radius = 85.0,
@@ -914,17 +975,26 @@ private fun GoogleMapsSdkViewport(
                 Marker(
                     state = rememberUpdatedMarkerState(position = gpsLatLng),
                     title = stringResource(R.string.maps_gps_active),
-                    icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+                    icon = gpsMarkerIcon
                 )
             }
 
             val destLat = mapsState.destinationLat
             val destLon = mapsState.destinationLng
             if (destLat != null && destLon != null) {
+                val destMarkerIcon = remember(isMapLoaded, isMapsInitialized) {
+                    if (isMapLoaded || isMapsInitialized) {
+                        runCatching {
+                            BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
                 Marker(
                     state = rememberUpdatedMarkerState(position = LatLng(destLat, destLon)),
                     title = mapsState.destinationLabel,
-                    icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)
+                    icon = destMarkerIcon
                 )
             }
         }
@@ -933,18 +1003,23 @@ private fun GoogleMapsSdkViewport(
             mapsState = mapsState,
             isLoading = mapsState.isSearching || mapsState.isLoadingRoute,
             isMaximized = isMaximized,
+            showOptions = showOptions,
             hasApiKeyConfigured = hasApiKeyConfigured,
             onClearRoute = onClearRoute,
             onZoomIn = {
                 onBringToFront()
-                scope.launch {
-                    runCatching { cameraPositionState.animate(CameraUpdateFactory.zoomIn()) }
+                if (isMapLoaded && isMapsInitialized) {
+                    scope.launch {
+                        runCatching { cameraPositionState.animate(CameraUpdateFactory.zoomIn()) }
+                    }
                 }
             },
             onZoomOut = {
                 onBringToFront()
-                scope.launch {
-                    runCatching { cameraPositionState.animate(CameraUpdateFactory.zoomOut()) }
+                if (isMapLoaded && isMapsInitialized) {
+                    scope.launch {
+                        runCatching { cameraPositionState.animate(CameraUpdateFactory.zoomOut()) }
+                    }
                 }
             }
         )
@@ -973,6 +1048,7 @@ private fun BoxScope.MapViewportHudOverlay(
     mapsState: CarMapsUiState,
     isLoading: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     hasApiKeyConfigured: Boolean,
     onClearRoute: () -> Unit,
     onZoomIn: () -> Unit,
@@ -1107,48 +1183,50 @@ private fun BoxScope.MapViewportHudOverlay(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Surface(
-            onClick = onZoomIn,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            shape = CircleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    if (showOptions) {
+        Column(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(if (isMaximized) 42.dp else 36.dp)
-                .testTag("maps_zoom_in_button")
+                .align(Alignment.BottomStart)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.maps_zoom_in_cd),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
+            Surface(
+                onClick = onZoomIn,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(if (isMaximized) 42.dp else 36.dp)
+                    .testTag("maps_zoom_in_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.maps_zoom_in_cd),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-        }
-        Surface(
-            onClick = onZoomOut,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            shape = CircleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(if (isMaximized) 42.dp else 36.dp)
-                .testTag("maps_zoom_out_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Remove,
-                    contentDescription = stringResource(R.string.maps_zoom_out_cd),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
+            Surface(
+                onClick = onZoomOut,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(if (isMaximized) 42.dp else 36.dp)
+                    .testTag("maps_zoom_out_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = stringResource(R.string.maps_zoom_out_cd),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

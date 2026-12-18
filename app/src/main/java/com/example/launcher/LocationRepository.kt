@@ -56,12 +56,32 @@ data class CarMapsUiState(
 }
 
 enum class OdometerDisplayMode(val storageKey: String) {
+    TECH_GLOW("tech_glow"),
     ANALOG("analog"),
-    DIGITAL("digital");
+    DIGITAL("digital"),
+    HUD_ARC("hud_arc"),
+    MINIMAL_SPLIT("minimal_split"),
+    RALLY_TWIN("rally_twin");
 
     companion object {
         fun fromKey(key: String?): OdometerDisplayMode =
-            entries.firstOrNull { it.storageKey == key } ?: ANALOG
+            entries.firstOrNull { it.storageKey == key } ?: TECH_GLOW
+    }
+}
+
+enum class OdometerBackgroundStyle(val storageKey: String) {
+    SYSTEM("system"),
+    BLACK("black"),
+    WHITE("white"),
+    MIDNIGHT_BLUE("midnight_blue"),
+    GRAPHITE("graphite"),
+    CRIMSON("crimson"),
+    EMERALD("emerald"),
+    PURPLE("purple");
+
+    companion object {
+        fun fromKey(key: String?): OdometerBackgroundStyle =
+            entries.firstOrNull { it.storageKey == key } ?: SYSTEM
     }
 }
 

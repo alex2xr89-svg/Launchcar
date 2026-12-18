@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -55,10 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -100,12 +97,15 @@ fun NotificationsCard(
     isResizing: Boolean,
     isNeonAccent: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     availWidthPx: Float,
     availHeightPx: Float,
     minWidthPx: Float,
     minHeightPx: Float,
     onToggleMaximize: (Boolean) -> Unit,
     onBringToFront: () -> Unit,
+    onOpenOptions: () -> Unit,
+    onCloseOptions: () -> Unit,
     onGrantNotificationAccess: () -> Unit,
     onClearAll: () -> Unit,
     onOpenInbox: () -> Unit,
@@ -123,7 +123,6 @@ fun NotificationsCard(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     val currentOnStartMove by rememberUpdatedState(onStartMove)
@@ -135,6 +134,8 @@ fun NotificationsCard(
     val currentOnResetLayout by rememberUpdatedState(onResetLayout)
     val currentOnToggleMaximize by rememberUpdatedState(onToggleMaximize)
     val currentOnBringToFront by rememberUpdatedState(onBringToFront)
+    val currentOnOpenOptions by rememberUpdatedState(onOpenOptions)
+    val currentOnCloseOptions by rememberUpdatedState(onCloseOptions)
 
     var selectedFilter by remember { mutableStateOf<ChatAppType?>(null) }
     val filteredNotifications = remember(notifications, selectedFilter) {
@@ -190,20 +191,15 @@ fun NotificationsCard(
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        currentOnStartMove()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = { currentOnEndMove() },
-                    onDragCancel = { currentOnEndMove() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        currentOnDragMove(dragAmount.x, dragAmount.y)
-                    }
-                )
-            }
+            .cardLongPressOptionsAndDrag(
+                onLongPressOptions = {
+                    currentOnBringToFront()
+                    currentOnOpenOptions()
+                },
+                onStartMove = { currentOnStartMove() },
+                onDragMove = { dx, dy -> currentOnDragMove(dx, dy) },
+                onEndMove = { currentOnEndMove() }
+            )
             .testTag("notifications_card")
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -293,135 +289,144 @@ fun NotificationsCard(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val iconSize = (15f * scale).dp.coerceAtLeast(14.dp)
-                        val btnSize = (30f * scale).dp.coerceAtLeast(28.dp)
-                        val moveDesc = stringResource(R.string.card_move_cd)
+                    if (showOptions) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            val iconSize = (15f * scale).dp.coerceAtLeast(14.dp)
+                            val btnSize = (30f * scale).dp.coerceAtLeast(28.dp)
+                            val moveDesc = stringResource(R.string.card_move_cd)
 
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .semantics { contentDescription = moveDesc }
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragStart = { currentOnStartMove() },
-                                        onDragEnd = { currentOnEndMove() },
-                                        onDragCancel = { currentOnEndMove() },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            currentOnDragMove(dragAmount.x, dragAmount.y)
-                                        }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .semantics { contentDescription = moveDesc }
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { currentOnStartMove() },
+                                            onDragEnd = { currentOnEndMove() },
+                                            onDragCancel = { currentOnEndMove() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentOnDragMove(dragAmount.x, dragAmount.y)
+                                            }
+                                        )
+                                    }
+                                    .testTag("notifications_move_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = moveDesc,
+                                    tint = if (isMoving) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            if (notifications.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        currentOnBringToFront()
+                                        onClearAll()
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(btnSize)
+                                        .testTag("notifications_clear_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteSweep,
+                                        contentDescription = stringResource(R.string.notifications_clear_cd),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(iconSize)
                                     )
                                 }
-                                .testTag("notifications_move_handle"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenWith,
-                                contentDescription = moveDesc,
-                                tint = if (isMoving) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
+                            }
 
-                        if (notifications.isNotEmpty()) {
                             IconButton(
                                 onClick = {
                                     currentOnBringToFront()
-                                    onClearAll()
+                                    currentOnToggleMaximize(!isMaximized)
                                 },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .size(btnSize)
-                                    .testTag("notifications_clear_button")
+                                    .testTag("notifications_maximize_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = stringResource(R.string.notifications_clear_cd),
+                                    imageVector = if (isMaximized) {
+                                        Icons.Rounded.CloseFullscreen
+                                    } else {
+                                        Icons.Rounded.OpenInFull
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isMaximized) R.string.player_restore_size else R.string.notifications_maximize_cd
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onRemoveCard,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .testTag("notifications_remove_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.card_remove_cd),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(iconSize)
                                 )
                             }
-                        }
 
-                        IconButton(
-                            onClick = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(!isMaximized)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .testTag("notifications_maximize_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isMaximized) {
-                                    Icons.Rounded.CloseFullscreen
-                                } else {
-                                    Icons.Rounded.OpenInFull
-                                },
-                                contentDescription = stringResource(
-                                    if (isMaximized) R.string.player_restore_size else R.string.notifications_maximize_cd
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = onRemoveCard,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .testTag("notifications_remove_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.card_remove_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
+                            CardOptionsDoneChip(
+                                onClick = { currentOnCloseOptions() },
+                                modifier = Modifier.testTag("notifications_options_done_button")
                             )
                         }
                     }
                 }
 
-                // Linked social / chat app filter chips (WhatsApp, Messenger, Facebook, Facebook Lite)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppFilterChip(
-                        label = stringResource(R.string.notifications_filter_all),
-                        dotColor = MaterialTheme.colorScheme.primary,
-                        count = notifications.size,
-                        selected = selectedFilter == null,
-                        testTag = "notifications_filter_all",
-                        onClick = {
-                            currentOnBringToFront()
-                            selectedFilter = null
-                        }
-                    )
-                    ChatAppType.entries.forEach { appType ->
-                        val count = notifications.count { it.app == appType }
+                // Linked social / chat app filter chips only appear while options are open
+                if (showOptions) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         AppFilterChip(
-                            label = if (appType == ChatAppType.FACEBOOK_LITE) "FB Lite" else appType.displayName,
-                            dotColor = chatAppBadgeColor(appType),
-                            count = count,
-                            selected = selectedFilter == appType,
-                            testTag = "notifications_filter_${appType.key}",
+                            label = stringResource(R.string.notifications_filter_all),
+                            dotColor = MaterialTheme.colorScheme.primary,
+                            count = notifications.size,
+                            selected = selectedFilter == null,
+                            testTag = "notifications_filter_all",
                             onClick = {
                                 currentOnBringToFront()
-                                selectedFilter = if (selectedFilter == appType) null else appType
+                                selectedFilter = null
                             }
                         )
+                        ChatAppType.entries.forEach { appType ->
+                            val count = notifications.count { it.app == appType }
+                            AppFilterChip(
+                                label = if (appType == ChatAppType.FACEBOOK_LITE) "FB Lite" else appType.displayName,
+                                dotColor = chatAppBadgeColor(appType),
+                                count = count,
+                                selected = selectedFilter == appType,
+                                testTag = "notifications_filter_${appType.key}",
+                                onClick = {
+                                    currentOnBringToFront()
+                                    selectedFilter = if (selectedFilter == appType) null else appType
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -431,8 +436,8 @@ fun NotificationsCard(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(
-                            end = if (isMaximized) 0.dp else 14.dp,
-                            bottom = if (isMaximized) 0.dp else 8.dp
+                            end = if (!isMaximized && (showOptions || isResizing)) 14.dp else 0.dp,
+                            bottom = if (!isMaximized && (showOptions || isResizing)) 8.dp else 0.dp
                         )
                         .clip(RoundedCornerShape(14.dp))
                         .background(
@@ -654,7 +659,7 @@ fun NotificationsCard(
                         )
                     }
                 }
-            } else if (isMaximized) {
+            } else if (isMaximized && showOptions) {
                 Surface(
                     onClick = { onToggleMaximize(false) },
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -685,62 +690,64 @@ fun NotificationsCard(
                 }
             }
 
-            // Corner Resize Grip
-            val resizeDesc = stringResource(R.string.notifications_resize_cd)
-            val gripColor = if (isResizing) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            }
+            if (showOptions || isResizing) {
+                // Corner Resize Grip
+                val resizeDesc = stringResource(R.string.notifications_resize_cd)
+                val gripColor = if (isResizing) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(48.dp)
-                    .semantics { contentDescription = resizeDesc }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(false)
-                                currentOnResetLayout()
-                            }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { currentOnStartResize() },
-                            onDragEnd = { currentOnEndResize() },
-                            onDragCancel = { currentOnEndResize() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDragResize(dragAmount.x, dragAmount.y)
-                            }
-                        )
-                    }
-                    .testTag("notifications_resize_handle"),
-                contentAlignment = Alignment.BottomEnd
-            ) {
-                Canvas(
+                Box(
                     modifier = Modifier
-                        .padding(10.dp)
-                        .size(16.dp)
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                        .semantics { contentDescription = resizeDesc }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(false)
+                                    currentOnResetLayout()
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { currentOnStartResize() },
+                                onDragEnd = { currentOnEndResize() },
+                                onDragCancel = { currentOnEndResize() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDragResize(dragAmount.x, dragAmount.y)
+                                }
+                            )
+                        }
+                        .testTag("notifications_resize_handle"),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    val strokePx = 2.2.dp.toPx()
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.2f, size.height),
-                        end = Offset(size.width, size.height * 0.2f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.6f, size.height),
-                        end = Offset(size.width, size.height * 0.6f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
+                    Canvas(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(16.dp)
+                    ) {
+                        val strokePx = 2.2.dp.toPx()
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.2f, size.height),
+                            end = Offset(size.width, size.height * 0.2f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.6f, size.height),
+                            end = Offset(size.width, size.height * 0.6f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }

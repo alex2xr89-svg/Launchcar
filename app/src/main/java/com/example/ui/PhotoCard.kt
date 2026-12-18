@@ -3,18 +3,20 @@ package com.example.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -111,11 +113,14 @@ fun PhotoCard(
     isResizing: Boolean,
     isNeonAccent: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     availWidthPx: Float,
     availHeightPx: Float,
     minWidthPx: Float,
     minHeightPx: Float,
     onToggleMaximize: (Boolean) -> Unit,
+    onOpenOptions: () -> Unit,
+    onCloseOptions: () -> Unit,
     onBringToFront: () -> Unit,
     onAddPhotos: (List<android.net.Uri>) -> Unit,
     onNextPhoto: () -> Unit,
@@ -136,7 +141,6 @@ fun PhotoCard(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
 
     val currentOnStartMove by rememberUpdatedState(onStartMove)
@@ -151,6 +155,12 @@ fun PhotoCard(
     val currentOnNextPhoto by rememberUpdatedState(onNextPhoto)
 
     var showConfigPanel by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showOptions) {
+        if (!showOptions) {
+            showConfigPanel = false
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(PhotoRepository.MAX_PHOTOS)
@@ -236,20 +246,15 @@ fun PhotoCard(
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        currentOnStartMove()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = { currentOnEndMove() },
-                    onDragCancel = { currentOnEndMove() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        currentOnDragMove(dragAmount.x, dragAmount.y)
-                    }
-                )
-            }
+            .cardLongPressOptionsAndDrag(
+                onLongPressOptions = {
+                    currentOnBringToFront()
+                    onOpenOptions()
+                },
+                onStartMove = onStartMove,
+                onDragMove = onDragMove,
+                onEndMove = onEndMove
+            )
             .testTag("photo_card")
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -459,7 +464,10 @@ fun PhotoCard(
                             }
 
                             IconButton(
-                                onClick = onRemoveCard,
+                                onClick = {
+                                    onCloseOptions()
+                                    onRemoveCard()
+                                },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .size(btnSize)
@@ -472,6 +480,14 @@ fun PhotoCard(
                                     modifier = Modifier.size(iconSize)
                                 )
                             }
+
+                            CardOptionsDoneChip(
+                                onClick = {
+                                    showConfigPanel = false
+                                    onCloseOptions()
+                                },
+                                modifier = Modifier.testTag("photos_options_done_button")
+                            )
                         }
                     }
                 }
@@ -525,8 +541,11 @@ fun PhotoCard(
                         }
                     }
 
-                    // Floating Header Bar at top of full-bleed photo
-                    Box(
+                    // Floating Header Bar at top of full-bleed photo — only visible after long-press
+                    AnimatedVisibility(
+                        visible = showOptions && !isMoving && !isResizing,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
@@ -534,48 +553,59 @@ fun PhotoCard(
                         headerBar(true)
                     }
 
-                    // Bottom-start interval pill (tap to adjust time)
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    // Bottom-start interval pill (only visible after long-press)
+                    AnimatedVisibility(
+                        visible = showOptions && !isMoving && !isResizing,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(8.dp)
-                            .minimumInteractiveComponentSize()
-                            .clickable {
-                                currentOnBringToFront()
-                                showConfigPanel = true
-                            }
-                            .testTag("photos_interval_badge")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    currentOnBringToFront()
+                                    showConfigPanel = true
+                                }
+                                .testTag("photos_interval_badge")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Timer,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = intervalLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = intervalLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
 
-                    // Bottom-end Pause/Play + Next controls when 2+ photos
-                    if (totalCount > 1) {
+                    // Bottom-end Pause/Play + Next controls when 2+ photos & long-pressed
+                    AnimatedVisibility(
+                        visible = showOptions && totalCount > 1 && !isMoving && !isResizing,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 42.dp)
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 42.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -645,7 +675,13 @@ fun PhotoCard(
                         .padding(start = padH, end = padH, top = topPad, bottom = padV),
                     verticalArrangement = Arrangement.spacedBy((6f * scale).dp)
                 ) {
-                    headerBar(false)
+                    AnimatedVisibility(
+                        visible = showOptions && !isMoving && !isResizing,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        headerBar(false)
+                    }
 
                     // Content Stage (Config / Importing / Empty)
                     Box(
@@ -788,7 +824,7 @@ fun PhotoCard(
                         )
                     }
                 }
-            } else if (isMaximized) {
+            } else if (isMaximized && showOptions) {
                 Surface(
                     onClick = { onToggleMaximize(false) },
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -819,62 +855,64 @@ fun PhotoCard(
                 }
             }
 
-            // Corner Resize Grip
-            val resizeDesc = stringResource(R.string.photos_resize_cd)
-            val gripColor = if (isResizing) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            }
+            // Corner Resize Grip (only visible while long-press options or resize is active)
+            if (showOptions || isResizing) {
+                val resizeDesc = stringResource(R.string.photos_resize_cd)
+                val gripColor = if (isResizing) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(48.dp)
-                    .semantics { contentDescription = resizeDesc }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(false)
-                                currentOnResetLayout()
-                            }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { currentOnStartResize() },
-                            onDragEnd = { currentOnEndResize() },
-                            onDragCancel = { currentOnEndResize() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDragResize(dragAmount.x, dragAmount.y)
-                            }
-                        )
-                    }
-                    .testTag("photos_resize_handle"),
-                contentAlignment = Alignment.BottomEnd
-            ) {
-                Canvas(
+                Box(
                     modifier = Modifier
-                        .padding(10.dp)
-                        .size(16.dp)
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                        .semantics { contentDescription = resizeDesc }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(false)
+                                    currentOnResetLayout()
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { currentOnStartResize() },
+                                onDragEnd = { currentOnEndResize() },
+                                onDragCancel = { currentOnEndResize() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDragResize(dragAmount.x, dragAmount.y)
+                                }
+                            )
+                        }
+                        .testTag("photos_resize_handle"),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    val strokePx = 2.2.dp.toPx()
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.2f, size.height),
-                        end = Offset(size.width, size.height * 0.2f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.6f, size.height),
-                        end = Offset(size.width, size.height * 0.6f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
+                    Canvas(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(16.dp)
+                    ) {
+                        val strokePx = 2.2.dp.toPx()
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.2f, size.height),
+                            end = Offset(size.width, size.height * 0.2f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.6f, size.height),
+                            end = Offset(size.width, size.height * 0.6f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }

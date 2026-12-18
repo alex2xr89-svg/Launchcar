@@ -7,7 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -61,11 +60,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -91,12 +88,15 @@ fun EqualizerCard(
     isResizing: Boolean,
     isNeonAccent: Boolean,
     isMaximized: Boolean,
+    showOptions: Boolean,
     availWidthPx: Float,
     availHeightPx: Float,
     minWidthPx: Float,
     minHeightPx: Float,
     onToggleMaximize: (Boolean) -> Unit,
     onBringToFront: () -> Unit,
+    onOpenOptions: () -> Unit,
+    onCloseOptions: () -> Unit,
     onToggleEnabled: () -> Unit,
     onSelectPreset: (EqualizerPreset) -> Unit,
     onCyclePreset: () -> Unit,
@@ -117,7 +117,6 @@ fun EqualizerCard(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
 
     val currentOnStartMove by rememberUpdatedState(onStartMove)
     val currentOnDragMove by rememberUpdatedState(onDragMove)
@@ -128,6 +127,8 @@ fun EqualizerCard(
     val currentOnResetLayout by rememberUpdatedState(onResetLayout)
     val currentOnToggleMaximize by rememberUpdatedState(onToggleMaximize)
     val currentOnBringToFront by rememberUpdatedState(onBringToFront)
+    val currentOnOpenOptions by rememberUpdatedState(onOpenOptions)
+    val currentOnCloseOptions by rememberUpdatedState(onCloseOptions)
 
     val targetWidthFrac = if (isMaximized) 1f else layout.widthFraction
     val targetHeightFrac = if (isMaximized) 1f else layout.heightFraction
@@ -179,20 +180,15 @@ fun EqualizerCard(
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        currentOnStartMove()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = { currentOnEndMove() },
-                    onDragCancel = { currentOnEndMove() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        currentOnDragMove(dragAmount.x, dragAmount.y)
-                    }
-                )
-            }
+            .cardLongPressOptionsAndDrag(
+                onLongPressOptions = {
+                    currentOnBringToFront()
+                    currentOnOpenOptions()
+                },
+                onStartMove = { currentOnStartMove() },
+                onDragMove = { dx, dy -> currentOnDragMove(dx, dy) },
+                onEndMove = { currentOnEndMove() }
+            )
             .testTag("audio_equalizer_card")
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -268,32 +264,53 @@ fun EqualizerCard(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        // Preset cycle chip
-                        val presetCd = stringResource(R.string.eq_preset_cycle_cd)
-                        Surface(
-                            onClick = {
-                                currentOnBringToFront()
-                                onCyclePreset()
-                            },
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = CircleShape,
-                            border = BorderStroke(
-                                1.dp,
-                                if (eqState.isEnabled) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                } else {
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                }
-                            ),
-                            modifier = Modifier
-                                .semantics { contentDescription = presetCd }
-                                .testTag("eq_preset_cycle_chip")
-                        ) {
+                        if (showOptions) {
+                            // Preset cycle chip
+                            val presetCd = stringResource(R.string.eq_preset_cycle_cd)
+                            Surface(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    onCyclePreset()
+                                },
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = CircleShape,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (eqState.isEnabled) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .semantics { contentDescription = presetCd }
+                                    .testTag("eq_preset_cycle_chip")
+                            ) {
+                                Text(
+                                    text = presetLabel(currentPreset),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = (11f * scale).sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = if (eqState.isEnabled) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(
+                                        horizontal = (8f * scale).dp,
+                                        vertical = (3f * scale).dp
+                                    )
+                                )
+                            }
+                        } else {
                             Text(
                                 text = presetLabel(currentPreset),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = (11f * scale).sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = (10.5f * scale).sp,
+                                    fontWeight = FontWeight.Medium
                                 ),
                                 color = if (eqState.isEnabled) {
                                     MaterialTheme.colorScheme.primary
@@ -301,150 +318,153 @@ fun EqualizerCard(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(
-                                    horizontal = (8f * scale).dp,
-                                    vertical = (3f * scale).dp
-                                )
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((4f * scale).dp)
-                    ) {
-                        // DSP Power toggle pill
-                        val powerCd = stringResource(R.string.eq_power_toggle_cd)
-                        Surface(
-                            onClick = {
-                                currentOnBringToFront()
-                                onToggleEnabled()
-                            },
-                            color = if (eqState.isEnabled) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            shape = CircleShape,
-                            border = BorderStroke(
-                                1.dp,
-                                if (eqState.isEnabled) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                                } else {
-                                    MaterialTheme.colorScheme.outline
-                                }
-                            ),
-                            modifier = Modifier
-                                .semantics { contentDescription = powerCd }
-                                .testTag("eq_power_toggle")
+                    if (showOptions) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((4f * scale).dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(
-                                    horizontal = (8f * scale).dp,
-                                    vertical = (4f * scale).dp
-                                ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PowerSettingsNew,
-                                    contentDescription = null,
-                                    tint = if (eqState.isEnabled) {
-                                        MaterialTheme.colorScheme.primary
+                            // DSP Power toggle pill
+                            val powerCd = stringResource(R.string.eq_power_toggle_cd)
+                            Surface(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    onToggleEnabled()
+                                },
+                                color = if (eqState.isEnabled) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                shape = CircleShape,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (eqState.isEnabled) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size((12f * scale).dp)
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (eqState.isEnabled) R.string.eq_power_on else R.string.eq_power_off
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = (10.5f * scale).sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (eqState.isEnabled) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                        MaterialTheme.colorScheme.outline
                                     }
-                                )
-                            }
-                        }
-
-                        // Move handle
-                        val moveDesc = stringResource(R.string.card_move_cd)
-                        Box(
-                            modifier = Modifier
-                                .size((30f * scale).dp.coerceAtLeast(28.dp))
-                                .semantics { contentDescription = moveDesc }
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragStart = { currentOnStartMove() },
-                                        onDragEnd = { currentOnEndMove() },
-                                        onDragCancel = { currentOnEndMove() },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            currentOnDragMove(dragAmount.x, dragAmount.y)
+                                ),
+                                modifier = Modifier
+                                    .semantics { contentDescription = powerCd }
+                                    .testTag("eq_power_toggle")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(
+                                        horizontal = (8f * scale).dp,
+                                        vertical = (4f * scale).dp
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PowerSettingsNew,
+                                        contentDescription = null,
+                                        tint = if (eqState.isEnabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size((12f * scale).dp)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (eqState.isEnabled) R.string.eq_power_on else R.string.eq_power_off
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = (10.5f * scale).sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = if (eqState.isEnabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
                                         }
                                     )
                                 }
-                                .testTag("eq_move_handle"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenWith,
-                                contentDescription = moveDesc,
-                                tint = if (isMoving) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((16f * scale).dp)
-                            )
-                        }
+                            }
 
-                        // Maximize / restore button
-                        IconButton(
-                            onClick = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(!isMaximized)
-                            },
-                            modifier = Modifier
-                                .size((30f * scale).dp.coerceAtLeast(28.dp))
-                                .testTag("eq_maximize_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isMaximized) {
-                                    Icons.Rounded.CloseFullscreen
-                                } else {
-                                    Icons.Rounded.OpenInFull
+                            // Move handle
+                            val moveDesc = stringResource(R.string.card_move_cd)
+                            Box(
+                                modifier = Modifier
+                                    .size((30f * scale).dp.coerceAtLeast(28.dp))
+                                    .semantics { contentDescription = moveDesc }
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { currentOnStartMove() },
+                                            onDragEnd = { currentOnEndMove() },
+                                            onDragCancel = { currentOnEndMove() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentOnDragMove(dragAmount.x, dragAmount.y)
+                                            }
+                                        )
+                                    }
+                                    .testTag("eq_move_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = moveDesc,
+                                    tint = if (isMoving) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((16f * scale).dp)
+                                )
+                            }
+
+                            // Maximize / restore button
+                            IconButton(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(!isMaximized)
                                 },
-                                contentDescription = stringResource(
-                                    if (isMaximized) R.string.player_restore_size else R.string.eq_maximize_cd
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((16f * scale).dp)
-                            )
-                        }
+                                modifier = Modifier
+                                    .size((30f * scale).dp.coerceAtLeast(28.dp))
+                                    .testTag("eq_maximize_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isMaximized) {
+                                        Icons.Rounded.CloseFullscreen
+                                    } else {
+                                        Icons.Rounded.OpenInFull
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isMaximized) R.string.player_restore_size else R.string.eq_maximize_cd
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((16f * scale).dp)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = onRemoveCard,
-                            modifier = Modifier
-                                .size((30f * scale).dp.coerceAtLeast(28.dp))
-                                .testTag("eq_remove_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.card_remove_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((16f * scale).dp)
+                            IconButton(
+                                onClick = onRemoveCard,
+                                modifier = Modifier
+                                    .size((30f * scale).dp.coerceAtLeast(28.dp))
+                                    .testTag("eq_remove_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.card_remove_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((16f * scale).dp)
+                                )
+                            }
+
+                            CardOptionsDoneChip(
+                                onClick = { currentOnCloseOptions() },
+                                modifier = Modifier.testTag("eq_options_done_button")
                             )
                         }
                     }
                 }
 
-                // Expanded preset bar when maximized
-                if (isMaximized) {
+                // Expanded preset bar when maximized and options open
+                if (isMaximized && showOptions) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -564,7 +584,7 @@ fun EqualizerCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = if (isMaximized) 0.dp else 36.dp),
+                        .padding(end = if (!isMaximized && (showOptions || isResizing)) 36.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy((8f * scale).dp)
                 ) {
@@ -580,27 +600,29 @@ fun EqualizerCard(
                         modifier = Modifier.weight(1f)
                     )
 
-                    val resetCd = stringResource(R.string.eq_reset_cd)
-                    Surface(
-                        onClick = {
-                            currentOnBringToFront()
-                            onResetFlat()
-                        },
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .size((32f * scale).dp.coerceAtLeast(30.dp))
-                            .semantics { contentDescription = resetCd }
-                            .testTag("eq_reset_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = resetCd,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size((16f * scale).dp)
-                            )
+                    if (showOptions) {
+                        val resetCd = stringResource(R.string.eq_reset_cd)
+                        Surface(
+                            onClick = {
+                                currentOnBringToFront()
+                                onResetFlat()
+                            },
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .size((32f * scale).dp.coerceAtLeast(30.dp))
+                                .semantics { contentDescription = resetCd }
+                                .testTag("eq_reset_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = resetCd,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size((16f * scale).dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -648,7 +670,7 @@ fun EqualizerCard(
                         )
                     }
                 }
-            } else if (isMaximized) {
+            } else if (isMaximized && showOptions) {
                 Surface(
                     onClick = { currentOnToggleMaximize(false) },
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -679,61 +701,63 @@ fun EqualizerCard(
                 }
             }
 
-            // Bottom-right corner resize handle
-            val resizeDesc = stringResource(R.string.eq_resize_cd)
-            val gripColor = if (isResizing) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(48.dp)
-                    .semantics { contentDescription = resizeDesc }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(false)
-                                currentOnResetLayout()
-                            }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { currentOnStartResize() },
-                            onDragEnd = { currentOnEndResize() },
-                            onDragCancel = { currentOnEndResize() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDragResize(dragAmount.x, dragAmount.y)
-                            }
-                        )
-                    }
-                    .testTag("eq_resize_handle"),
-                contentAlignment = Alignment.BottomEnd
-            ) {
-                Canvas(
+            if (showOptions || isResizing) {
+                // Bottom-right corner resize handle
+                val resizeDesc = stringResource(R.string.eq_resize_cd)
+                val gripColor = if (isResizing) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                }
+                Box(
                     modifier = Modifier
-                        .padding(10.dp)
-                        .size(16.dp)
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                        .semantics { contentDescription = resizeDesc }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(false)
+                                    currentOnResetLayout()
+                                }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { currentOnStartResize() },
+                                onDragEnd = { currentOnEndResize() },
+                                onDragCancel = { currentOnEndResize() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDragResize(dragAmount.x, dragAmount.y)
+                                }
+                            )
+                        }
+                        .testTag("eq_resize_handle"),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    val strokePx = 2.2.dp.toPx()
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.2f, size.height),
-                        end = Offset(size.width, size.height * 0.2f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = gripColor,
-                        start = Offset(size.width * 0.6f, size.height),
-                        end = Offset(size.width, size.height * 0.6f),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round
-                    )
+                    Canvas(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(16.dp)
+                    ) {
+                        val strokePx = 2.2.dp.toPx()
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.2f, size.height),
+                            end = Offset(size.width, size.height * 0.2f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = gripColor,
+                            start = Offset(size.width * 0.6f, size.height),
+                            end = Offset(size.width, size.height * 0.6f),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }

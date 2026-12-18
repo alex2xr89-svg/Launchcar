@@ -14,13 +14,26 @@ import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LocationRepository
 import com.example.launcher.LyricsRepository
 import com.example.launcher.MapTileRepository
+import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
+import com.example.launcher.OdometerUiState
 import com.example.launcher.VeloMediaNotificationListener
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import com.example.launcher.LauncherUiState
 import com.example.launcher.WeatherRepository
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
 import com.example.ui.NormalizedCardLayout
+import com.example.ui.OdometerCard
+import com.example.ui.SettingsScreen
+import com.example.ui.theme.LauncherAccentStyle
+import com.example.ui.theme.LauncherBackgroundStyle
+import com.example.ui.theme.MusicVisualizerStyle
+import com.example.ui.theme.VeloLauncherTheme
 import com.example.ui.theme.effectiveCardSurfaceColor
 import com.example.ui.theme.effectiveInnerSurfaceColor
 import kotlinx.coroutines.runBlocking
@@ -28,6 +41,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,6 +50,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+  @get:Rule
+  val composeTestRule = createComposeRule()
 
   @Test
   fun `read string from context`() {
@@ -237,9 +254,10 @@ class ExampleRobolectricTest {
 
   @Test
   fun `odometer display mode and card visibility subset resolve cleanly`() {
+    assertEquals(OdometerDisplayMode.TECH_GLOW, OdometerDisplayMode.fromKey("tech_glow"))
     assertEquals(OdometerDisplayMode.ANALOG, OdometerDisplayMode.fromKey("analog"))
     assertEquals(OdometerDisplayMode.DIGITAL, OdometerDisplayMode.fromKey("digital"))
-    assertEquals(OdometerDisplayMode.ANALOG, OdometerDisplayMode.fromKey(null))
+    assertEquals(OdometerDisplayMode.TECH_GLOW, OdometerDisplayMode.fromKey(null))
 
     val customSettings = LauncherSettingsState(
       showPlayerCard = true,
@@ -384,5 +402,119 @@ class ExampleRobolectricTest {
     assertEquals(0.10f, restored.androidAutoPosYFraction, 0.001f)
     assertEquals("com.zjinnova.zlink", restored.androidAutoPackage)
     assertEquals(AndroidAutoLaunchMode.SPLIT_SCREEN, restored.androidAutoLaunchMode)
+  }
+
+  @Test
+  fun `launcher preferences persist background, visualizer, accent style, and odometer modes`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = LauncherPreferences(context)
+    prefs.setBackgroundStyle(LauncherBackgroundStyle.CYBER_GRID)
+    prefs.setCustomWallpaperPath("/data/user/0/app/files/velo_wallpaper.jpg")
+    prefs.setMusicVisualizerStyle(MusicVisualizerStyle.LED_DOTS)
+    prefs.setAccentStyle(LauncherAccentStyle.NEON_GOLD)
+    prefs.setOdometerDisplayMode(OdometerDisplayMode.TECH_GLOW)
+    prefs.setOdometerBackgroundStyle(OdometerBackgroundStyle.WHITE)
+
+    val restored = LauncherPreferences(context).getSnapshot()
+    assertEquals(LauncherBackgroundStyle.CYBER_GRID, restored.backgroundStyle)
+    assertEquals("/data/user/0/app/files/velo_wallpaper.jpg", restored.customWallpaperPath)
+    assertEquals(MusicVisualizerStyle.LED_DOTS, restored.musicVisualizerStyle)
+    assertEquals(LauncherAccentStyle.NEON_GOLD, restored.accentStyle)
+    assertEquals(OdometerDisplayMode.TECH_GLOW, restored.odometerDisplayMode)
+    assertEquals(OdometerBackgroundStyle.WHITE, restored.odometerBackgroundStyle)
+  }
+
+  @Test
+  fun `settings screen renders visualizers backgrounds colors and odometer modes without crash`() {
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.setContent {
+      VeloLauncherTheme {
+        SettingsScreen(
+          uiState = LauncherUiState(hasLoadedSettings = true, isLoading = false),
+          onBack = {},
+          onRequestDefaultLauncher = {},
+          onSetStartOnBoot = {},
+          onSetThemeMode = {},
+          onSetAccentStyle = {},
+          onSetBackgroundStyle = {},
+          onPickCustomWallpaper = {},
+          onClearCustomWallpaper = {},
+          onSetMusicVisualizerStyle = {},
+          onSetUiScale = {},
+          onSetShowIcons = {},
+          onSetAutoLaunchSingleMatch = {},
+          onSetUse24HourClock = {},
+          onSetCardVisible = { _, _ -> },
+          onSetOdometerDisplayMode = {},
+          onSetCardOpacity = { _, _ -> },
+          onResetAllCardsAndLayouts = {},
+          onSetCompanionRole = {},
+          onSetCompanionWifiHost = {},
+          onSetCompanionBtAddress = {},
+          onSetGpsSourceMode = {},
+          onRefreshCompanionBridge = {},
+          onOpenNotificationAccess = {},
+          onUnhideApp = {}
+        )
+      }
+    }
+
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.onNodeWithTag("visualizer_live_preview").assertExists()
+    composeTestRule.onNodeWithTag("visualizer_chip_pulse_ring").assertExists()
+    composeTestRule.onNodeWithTag("odometer_mode_chip_tech_glow").assertExists()
+    composeTestRule.onNodeWithTag("odometer_mode_chip_rally_twin").assertExists()
+    composeTestRule.onNodeWithTag("settings_odometer_bg_white").assertExists()
+    composeTestRule.onNodeWithTag("settings_odometer_bg_black").assertExists()
+    composeTestRule.onNodeWithTag("bg_chip_carbon_amber").assertExists()
+    composeTestRule.onNodeWithTag("color_chip_neon_purple").assertExists()
+    composeTestRule.onNodeWithTag("color_chip_neon_green").assertExists()
+  }
+
+  @Test
+  fun `odometer card renders tech glow gauge and white black background options`() {
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.setContent {
+      VeloLauncherTheme(accentStyle = LauncherAccentStyle.NEON_GREEN) {
+        OdometerCard(
+          odometerState = OdometerUiState(hasLocationPermission = true, hasGpsFix = true, speedKmh = 122f),
+          displayMode = OdometerDisplayMode.TECH_GLOW,
+          backgroundStyle = OdometerBackgroundStyle.WHITE,
+          layout = CardLayoutSolver.DEFAULT_ODOMETER,
+          isMoving = false,
+          isResizing = false,
+          isNeonAccent = true,
+          isMaximized = false,
+          showOptions = true,
+          availWidthPx = 1280f,
+          availHeightPx = 720f,
+          minWidthPx = 220f,
+          minHeightPx = 140f,
+          onChangeDisplayMode = {},
+          onChangeBackgroundStyle = {},
+          onResetTrip = {},
+          onToggleMaximize = {},
+          onOpenOptions = {},
+          onCloseOptions = {},
+          onBringToFront = {},
+          onRequestGpsPermission = {},
+          onStartMove = {},
+          onDragMove = { _, _ -> },
+          onEndMove = {},
+          onStartResize = {},
+          onDragResize = { _, _ -> },
+          onEndResize = {},
+          onResetLayout = {},
+          onRemoveCard = {}
+        )
+      }
+    }
+
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.onNodeWithTag("odometer_tech_glow_display").assertExists()
+    composeTestRule.onNodeWithTag("odometer_tech_glow_speed_value").assertExists()
+    composeTestRule.onNodeWithTag("odometer_bg_black").assertExists()
+    composeTestRule.onNodeWithTag("odometer_bg_white").assertExists()
+    composeTestRule.onNodeWithTag("odometer_bg_midnight_blue").assertExists()
   }
 }

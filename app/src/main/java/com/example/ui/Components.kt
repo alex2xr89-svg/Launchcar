@@ -5,6 +5,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PushPin
@@ -58,13 +62,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +91,7 @@ import com.example.launcher.LauncherSettingsState
 import com.example.launcher.RemoteBatterySnapshot
 import com.example.launcher.WeatherData
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -639,7 +651,7 @@ fun BottomTaskbar(
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
@@ -1067,3 +1079,99 @@ fun CardTransparencyQuickBar(
         }
     }
 }
+
+fun Modifier.cardLongPressOptionsAndDrag(
+    enabled: Boolean = true,
+    onLongPressOptions: () -> Unit,
+    onStartMove: () -> Unit,
+    onDragMove: (Float, Float) -> Unit,
+    onEndMove: () -> Unit
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val haptic = LocalHapticFeedback.current
+    val currentOnLongPressOptions by rememberUpdatedState(onLongPressOptions)
+    val currentOnStartMove by rememberUpdatedState(onStartMove)
+    val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnEndMove by rememberUpdatedState(onEndMove)
+
+    pointerInput(enabled) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val longPress = awaitLongPressOrCancellation(down.id)
+            if (longPress != null) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnLongPressOptions()
+                var startedMove = false
+                var dragAccumX = 0f
+                var dragAccumY = 0f
+                val touchSlop = viewConfiguration.touchSlop
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val dragChange = event.changes.firstOrNull { it.id == longPress.id }
+                            ?: event.changes.firstOrNull()
+                        if (dragChange == null || !dragChange.pressed) {
+                            break
+                        }
+                        val delta = dragChange.positionChange()
+                        if (!startedMove) {
+                            dragAccumX += delta.x
+                            dragAccumY += delta.y
+                            if (hypot(dragAccumX.toDouble(), dragAccumY.toDouble()) > touchSlop) {
+                                startedMove = true
+                                currentOnStartMove()
+                                currentOnDragMove(dragAccumX, dragAccumY)
+                                dragChange.consume()
+                            }
+                        } else {
+                            if (delta != Offset.Zero) {
+                                currentOnDragMove(delta.x, delta.y)
+                            }
+                            dragChange.consume()
+                        }
+                    }
+                } finally {
+                    if (startedMove) {
+                        currentOnEndMove()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CardOptionsDoneChip(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.card_options_done_cd),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = stringResource(R.string.card_options_done),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+

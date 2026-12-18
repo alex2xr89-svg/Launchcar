@@ -15,6 +15,7 @@ import com.example.launcher.LocationRepository
 import com.example.launcher.LyricLine
 import com.example.launcher.LyricsRepository
 import com.example.launcher.MapTileRepository
+import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
 import com.example.launcher.PhotoRepository
 import com.example.launcher.VeloLinkPacket
@@ -23,6 +24,9 @@ import com.example.launcher.VeloNotificationBridge
 import com.example.launcher.WeatherRepository
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
+import com.example.ui.theme.LauncherAccentStyle
+import com.example.ui.theme.LauncherBackgroundStyle
+import com.example.ui.theme.MusicVisualizerStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -477,5 +481,51 @@ class DashboardUnitTest {
         assertEquals(AndroidAutoLaunchMode.SPLIT_SCREEN, AndroidAutoLaunchMode.fromKey("split_screen"))
         assertEquals(AndroidAutoLaunchMode.FULLSCREEN, AndroidAutoLaunchMode.fromKey("fullscreen"))
         assertEquals(AndroidAutoLaunchMode.FULLSCREEN, AndroidAutoLaunchMode.fromKey(null))
+    }
+
+    @Test
+    fun `expanded accent styles, backgrounds, visualizers, and odometer modes resolve cleanly`() {
+        assertEquals(17, LauncherAccentStyle.entries.size)
+        assertEquals(8, LauncherAccentStyle.entries.count { !it.isNeon })
+        assertEquals(9, LauncherAccentStyle.entries.count { it.isNeon })
+        LauncherAccentStyle.entries.forEach { style ->
+            assertEquals(style, LauncherAccentStyle.fromKey(style.storageKey))
+        }
+        assertEquals(LauncherAccentStyle.NEON_PURPLE, LauncherAccentStyle.fromKey("neon_purple"))
+        assertEquals(LauncherAccentStyle.NEON_GREEN, LauncherAccentStyle.fromKey("neon_green"))
+        assertEquals(LauncherAccentStyle.NORMAL_CRIMSON, LauncherAccentStyle.fromKey("normal_crimson"))
+        assertEquals(LauncherAccentStyle.NORMAL_TEAL, LauncherAccentStyle.fromKey(null))
+
+        assertEquals(8, LauncherBackgroundStyle.entries.size)
+        LauncherBackgroundStyle.entries.forEach { bg ->
+            assertEquals(bg, LauncherBackgroundStyle.fromKey(bg.storageKey))
+        }
+        assertEquals(LauncherBackgroundStyle.CARBON_AMBER, LauncherBackgroundStyle.fromKey("carbon_amber"))
+        assertEquals(LauncherBackgroundStyle.THEME_GLOW, LauncherBackgroundStyle.fromKey("invalid"))
+
+        assertEquals(5, MusicVisualizerStyle.entries.size)
+        MusicVisualizerStyle.entries.forEach { vis ->
+            assertEquals(vis, MusicVisualizerStyle.fromKey(vis.storageKey))
+        }
+        assertEquals(MusicVisualizerStyle.PULSE_RING, MusicVisualizerStyle.fromKey("pulse_ring"))
+        assertEquals(MusicVisualizerStyle.BARS, MusicVisualizerStyle.fromKey(null))
+
+        assertEquals(6, OdometerDisplayMode.entries.size)
+        OdometerDisplayMode.entries.forEach { mode ->
+            assertEquals(mode, OdometerDisplayMode.fromKey(mode.storageKey))
+        }
+        assertEquals(OdometerDisplayMode.TECH_GLOW, OdometerDisplayMode.fromKey("tech_glow"))
+        assertEquals(OdometerDisplayMode.TECH_GLOW, OdometerDisplayMode.fromKey(null))
+        assertEquals(OdometerDisplayMode.HUD_ARC, OdometerDisplayMode.fromKey("hud_arc"))
+        assertEquals(OdometerDisplayMode.MINIMAL_SPLIT, OdometerDisplayMode.fromKey("minimal_split"))
+        assertEquals(OdometerDisplayMode.RALLY_TWIN, OdometerDisplayMode.fromKey("rally_twin"))
+
+        assertEquals(8, OdometerBackgroundStyle.entries.size)
+        OdometerBackgroundStyle.entries.forEach { bg ->
+            assertEquals(bg, OdometerBackgroundStyle.fromKey(bg.storageKey))
+        }
+        assertEquals(OdometerBackgroundStyle.WHITE, OdometerBackgroundStyle.fromKey("white"))
+        assertEquals(OdometerBackgroundStyle.BLACK, OdometerBackgroundStyle.fromKey("black"))
+        assertEquals(OdometerBackgroundStyle.SYSTEM, OdometerBackgroundStyle.fromKey("invalid"))
     }
 }

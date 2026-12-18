@@ -19,7 +19,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ui.theme.LauncherAccentStyle
+import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
+import com.example.ui.theme.MusicVisualizerStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -69,6 +71,7 @@ data class LauncherUiState(
     val activeChatBanner: CarChatNotification? = null,
     val hasLocalNotificationAccess: Boolean = false,
     val companionBridge: CompanionBridgeUiState = CompanionBridgeUiState(),
+    val customWallpaperBitmap: ImageBitmap? = null,
     val statusMessage: String? = null
 )
 
@@ -99,6 +102,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val weatherStateFlow = MutableStateFlow(WeatherData())
     private val photoActiveIndexFlow = MutableStateFlow(0)
     private val photosStateFlow = MutableStateFlow(PhotoGalleryUiState())
+    private val customWallpaperBitmapFlow = MutableStateFlow<ImageBitmap?>(null)
     private val liveCardOpacityOverrideFlow = MutableStateFlow<Float?>(null)
     private var pendingOdometerMeters = 0.0
     private var lyricsFetchJob: Job? = null
@@ -194,6 +198,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             }
+        }
+
+        // Keep custom wallpaper decoded in low-RAM RGB_565 only when selected
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { it.backgroundStyle to it.customWallpaperPath }
+                .distinctUntilChanged()
+                .collect { (bgStyle, path) ->
+                    if (bgStyle == LauncherBackgroundStyle.CUSTOM_PHOTO && path.isNotBlank()) {
+                        customWallpaperBitmapFlow.value = photoRepository.loadWallpaperBitmap(path)
+                    } else {
+                        customWallpaperBitmapFlow.value = null
+                    }
+                }
         }
 
         // Keep only the currently visible photo decoded in low-RAM RGB_565
@@ -400,10 +418,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     VeloNotificationBridge.notifications,
                     VeloNotificationBridge.activeBanner,
                     companionBridgeRepository.bridgeState,
-                    photosStateFlow,
+                    combine(photosStateFlow, customWallpaperBitmapFlow) { photos, customWallpaper ->
+                        photos to customWallpaper
+                    },
                     liveCardOpacityOverrideFlow
-                ) { chats, banner, bridge, photos, liveCardOpacity ->
-                    TertiaryCombineState(chats, banner, bridge, photos, liveCardOpacity)
+                ) { chats, banner, bridge, photosAndWallpaper, liveCardOpacity ->
+                    TertiaryCombineState(
+                        chats = chats,
+                        banner = banner,
+                        bridge = bridge,
+                        photos = photosAndWallpaper.first,
+                        customWallpaperBitmap = photosAndWallpaper.second,
+                        liveCardOpacity = liveCardOpacity
+                    )
                 }
             ) { core, recentPkgs, mediaAndBattery, secondary, tertiary ->
                 val mergedMedia = mediaAndBattery.first
@@ -486,6 +513,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     activeChatBanner = tertiary.banner,
                     hasLocalNotificationAccess = mediaRepository.isNotificationAccessEnabled(),
                     companionBridge = tertiary.bridge,
+                    customWallpaperBitmap = tertiary.customWallpaperBitmap,
                     statusMessage = statusMessageFlow.value
                 )
             }.collect { state ->
@@ -734,6 +762,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setAccentStyle(style: LauncherAccentStyle) {
         viewModelScope.launch {
             preferences.setAccentStyle(style)
+        }
+    }
+
+    fun setBackgroundStyle(style: LauncherBackgroundStyle) {
+        viewModelScope.launch {
+            preferences.setBackgroundStyle(style)
+        }
+    }
+
+    fun setCustomWallpaperFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = photoRepository.importWallpaperFromUri(uri)
+            if (!savedPath.isNullOrBlank()) {
+                preferences.setCustomWallpaperPath(savedPath)
+                preferences.setBackgroundStyle(LauncherBackgroundStyle.CUSTOM_PHOTO)
+                customWallpaperBitmapFlow.value = photoRepository.loadWallpaperBitmap(savedPath)
+            }
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        viewModelScope.launch {
+            photoRepository.clearWallpaper()
+            preferences.setCustomWallpaperPath("")
+            if (_uiState.value.settings.backgroundStyle == LauncherBackgroundStyle.CUSTOM_PHOTO) {
+                preferences.setBackgroundStyle(LauncherBackgroundStyle.THEME_GLOW)
+            }
+            customWallpaperBitmapFlow.value = null
+        }
+    }
+
+    fun setMusicVisualizerStyle(style: MusicVisualizerStyle) {
+        viewModelScope.launch {
+            preferences.setMusicVisualizerStyle(style)
         }
     }
 
@@ -1411,6 +1473,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setOdometerBackgroundStyle(style: OdometerBackgroundStyle) {
+        viewModelScope.launch {
+            preferences.setOdometerBackgroundStyle(style)
+        }
+    }
+
     fun resetAllCardsAndLayouts() {
         viewModelScope.launch {
             preferences.resetAllCardsAndLayouts()
@@ -1683,6 +1751,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val banner: CarChatNotification?,
         val bridge: CompanionBridgeUiState,
         val photos: PhotoGalleryUiState,
+        val customWallpaperBitmap: ImageBitmap?,
         val liveCardOpacity: Float?
     )
 

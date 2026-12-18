@@ -1,11 +1,15 @@
 package com.example.ui
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,14 +45,17 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -66,14 +73,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.launcher.AppEntry
@@ -81,9 +95,12 @@ import com.example.launcher.CompanionDeviceRole
 import com.example.launcher.GpsSourceMode
 import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LauncherUiState
+import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
 import com.example.ui.theme.LauncherAccentStyle
+import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
+import com.example.ui.theme.MusicVisualizerStyle
 import com.example.ui.theme.effectiveCardSurfaceColor
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,12 +116,17 @@ fun SettingsScreen(
     onSetStartOnBoot: (Boolean) -> Unit,
     onSetThemeMode: (LauncherThemeMode) -> Unit,
     onSetAccentStyle: (LauncherAccentStyle) -> Unit,
+    onSetBackgroundStyle: (LauncherBackgroundStyle) -> Unit,
+    onPickCustomWallpaper: (Uri) -> Unit,
+    onClearCustomWallpaper: () -> Unit,
+    onSetMusicVisualizerStyle: (MusicVisualizerStyle) -> Unit,
     onSetUiScale: (Float) -> Unit,
     onSetShowIcons: (Boolean) -> Unit,
     onSetAutoLaunchSingleMatch: (Boolean) -> Unit,
     onSetUse24HourClock: (Boolean) -> Unit,
     onSetCardVisible: (DashboardCard, Boolean) -> Unit,
     onSetOdometerDisplayMode: (OdometerDisplayMode) -> Unit,
+    onSetOdometerBackgroundStyle: (OdometerBackgroundStyle) -> Unit = {},
     onSetCardOpacity: (Float, Boolean) -> Unit,
     onResetAllCardsAndLayouts: () -> Unit,
     onSetCompanionRole: (CompanionDeviceRole) -> Unit,
@@ -127,6 +149,14 @@ fun SettingsScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         onRefreshCompanionBridge()
+    }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickCustomWallpaper(uri)
+        }
     }
 
     Column(
@@ -549,6 +579,64 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_visualizer_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_visualizer_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            MusicSpectrumVisualizer(
+                                isPlaying = true,
+                                equalizer = uiState.equalizer,
+                                style = uiState.settings.musicVisualizerStyle,
+                                playbackSpeed = 1f,
+                                barCount = 26,
+                                accentPrimary = MaterialTheme.colorScheme.primary,
+                                accentSecondary = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .height(34.dp)
+                                    .testTag("visualizer_live_preview")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SimpleFlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
+                        ) {
+                            val visLabels = listOf(
+                                MusicVisualizerStyle.BARS to stringResource(R.string.visualizer_bars),
+                                MusicVisualizerStyle.WAVE to stringResource(R.string.visualizer_wave),
+                                MusicVisualizerStyle.MIRROR to stringResource(R.string.visualizer_mirror),
+                                MusicVisualizerStyle.LED_DOTS to stringResource(R.string.visualizer_led_dots),
+                                MusicVisualizerStyle.PULSE_RING to stringResource(R.string.visualizer_pulse_ring)
+                            )
+                            visLabels.forEach { (style, label) ->
+                                ThemeChip(
+                                    label = label,
+                                    selected = uiState.settings.musicVisualizerStyle == style,
+                                    testTag = "visualizer_chip_${style.storageKey}",
+                                    onClick = { onSetMusicVisualizerStyle(style) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Map,
                         title = stringResource(R.string.settings_card_maps_title),
@@ -582,24 +670,95 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
+                        SimpleFlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
                         ) {
-                            ThemeChip(
-                                label = stringResource(R.string.odometer_mode_analog),
-                                selected = uiState.settings.odometerDisplayMode == OdometerDisplayMode.ANALOG,
-                                testTag = "odometer_mode_chip_analog",
-                                onClick = { onSetOdometerDisplayMode(OdometerDisplayMode.ANALOG) },
-                                modifier = Modifier.weight(1f)
+                            val odoModes = listOf(
+                                OdometerDisplayMode.TECH_GLOW to stringResource(R.string.odometer_mode_tech_glow),
+                                OdometerDisplayMode.ANALOG to stringResource(R.string.odometer_mode_analog),
+                                OdometerDisplayMode.DIGITAL to stringResource(R.string.odometer_mode_digital),
+                                OdometerDisplayMode.HUD_ARC to stringResource(R.string.odometer_mode_hud_arc),
+                                OdometerDisplayMode.MINIMAL_SPLIT to stringResource(R.string.odometer_mode_minimal_split),
+                                OdometerDisplayMode.RALLY_TWIN to stringResource(R.string.odometer_mode_rally_twin)
                             )
-                            ThemeChip(
-                                label = stringResource(R.string.odometer_mode_digital),
-                                selected = uiState.settings.odometerDisplayMode == OdometerDisplayMode.DIGITAL,
-                                testTag = "odometer_mode_chip_digital",
-                                onClick = { onSetOdometerDisplayMode(OdometerDisplayMode.DIGITAL) },
-                                modifier = Modifier.weight(1f)
-                            )
+                            odoModes.forEach { (mode, label) ->
+                                ThemeChip(
+                                    label = label,
+                                    selected = uiState.settings.odometerDisplayMode == mode,
+                                    testTag = "odometer_mode_chip_${mode.storageKey}",
+                                    onClick = { onSetOdometerDisplayMode(mode) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Text(
+                            text = stringResource(R.string.odometer_bg_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = stringResource(R.string.odometer_bg_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SimpleFlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
+                        ) {
+                            OdometerBackgroundStyle.entries.forEach { bgStyle ->
+                                val selected = uiState.settings.odometerBackgroundStyle == bgStyle
+                                val swatchColor = odometerBackgroundBaseColor(bgStyle)
+                                    ?: MaterialTheme.colorScheme.surface
+                                Surface(
+                                    onClick = { onSetOdometerBackgroundStyle(bgStyle) },
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_odometer_bg_${bgStyle.storageKey}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(13.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                        ) {
+                                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                                drawCircle(
+                                                    color = if (bgStyle == OdometerBackgroundStyle.WHITE) {
+                                                        Color(0xFF475569)
+                                                    } else {
+                                                        Color.White.copy(alpha = 0.5f)
+                                                    },
+                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = odometerBackgroundLabel(bgStyle),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -728,6 +887,29 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
+                    // Dashboard Backgrounds (Wallpapers)
+                    BackgroundSelectorSection(
+                        selectedStyle = uiState.settings.backgroundStyle,
+                        customWallpaperBitmap = uiState.customWallpaperBitmap,
+                        onSelectStyle = { style ->
+                            if (style == LauncherBackgroundStyle.CUSTOM_PHOTO && uiState.customWallpaperBitmap == null) {
+                                wallpaperPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            } else {
+                                onSetBackgroundStyle(style)
+                            }
+                        },
+                        onPickCustomPhoto = {
+                            wallpaperPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onClearCustomPhoto = onClearCustomWallpaper
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
                     // Normal & Neon Color Accent Selector
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
@@ -747,7 +929,11 @@ fun SettingsScreen(
                                 LauncherAccentStyle.NORMAL_TEAL to stringResource(R.string.color_normal_teal),
                                 LauncherAccentStyle.NORMAL_BLUE to stringResource(R.string.color_normal_blue),
                                 LauncherAccentStyle.NORMAL_AMBER to stringResource(R.string.color_normal_amber),
-                                LauncherAccentStyle.NORMAL_EMERALD to stringResource(R.string.color_normal_emerald)
+                                LauncherAccentStyle.NORMAL_EMERALD to stringResource(R.string.color_normal_emerald),
+                                LauncherAccentStyle.NORMAL_CRIMSON to stringResource(R.string.color_normal_crimson),
+                                LauncherAccentStyle.NORMAL_VIOLET to stringResource(R.string.color_normal_violet),
+                                LauncherAccentStyle.NORMAL_GOLD to stringResource(R.string.color_normal_gold),
+                                LauncherAccentStyle.NORMAL_ICE to stringResource(R.string.color_normal_ice)
                             ),
                             selectedStyle = uiState.settings.accentStyle,
                             onSelect = onSetAccentStyle
@@ -766,7 +952,12 @@ fun SettingsScreen(
                                 LauncherAccentStyle.NEON_CYAN to stringResource(R.string.color_neon_cyan),
                                 LauncherAccentStyle.NEON_LIME to stringResource(R.string.color_neon_lime),
                                 LauncherAccentStyle.NEON_MAGENTA to stringResource(R.string.color_neon_magenta),
-                                LauncherAccentStyle.NEON_ORANGE to stringResource(R.string.color_neon_orange)
+                                LauncherAccentStyle.NEON_ORANGE to stringResource(R.string.color_neon_orange),
+                                LauncherAccentStyle.NEON_PURPLE to stringResource(R.string.color_neon_purple),
+                                LauncherAccentStyle.NEON_RED to stringResource(R.string.color_neon_red),
+                                LauncherAccentStyle.NEON_BLUE to stringResource(R.string.color_neon_blue),
+                                LauncherAccentStyle.NEON_GOLD to stringResource(R.string.color_neon_gold),
+                                LauncherAccentStyle.NEON_GREEN to stringResource(R.string.color_neon_green)
                             ),
                             selectedStyle = uiState.settings.accentStyle,
                             onSelect = onSetAccentStyle
@@ -933,44 +1124,251 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun BackgroundSelectorSection(
+    selectedStyle: LauncherBackgroundStyle,
+    customWallpaperBitmap: androidx.compose.ui.graphics.ImageBitmap?,
+    onSelectStyle: (LauncherBackgroundStyle) -> Unit,
+    onPickCustomPhoto: () -> Unit,
+    onClearCustomPhoto: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val bgBase = MaterialTheme.colorScheme.background
+
+    val items = listOf(
+        LauncherBackgroundStyle.THEME_GLOW to stringResource(R.string.bg_theme_glow),
+        LauncherBackgroundStyle.MIDNIGHT_CIRCUIT to stringResource(R.string.bg_midnight_circuit),
+        LauncherBackgroundStyle.CARBON_AMBER to stringResource(R.string.bg_carbon_amber),
+        LauncherBackgroundStyle.AURORA_DRIVE to stringResource(R.string.bg_aurora_drive),
+        LauncherBackgroundStyle.MINIMAL_HORIZON to stringResource(R.string.bg_minimal_horizon),
+        LauncherBackgroundStyle.CYBER_GRID to stringResource(R.string.bg_cyber_grid),
+        LauncherBackgroundStyle.CARBON_MESH to stringResource(R.string.bg_carbon_mesh),
+        LauncherBackgroundStyle.CUSTOM_PHOTO to stringResource(R.string.bg_custom_photo)
+    )
+
+    Column(modifier = Modifier.padding(20.dp)) {
+        Text(
+            text = stringResource(R.string.settings_backgrounds_title),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = stringResource(R.string.settings_backgrounds_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cols = if (maxWidth >= 460.dp) 4 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items.chunked(cols).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { (style, label) ->
+                            val isSelected = selectedStyle == style
+                            Surface(
+                                onClick = { onSelectStyle(style) },
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.small,
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("bg_chip_${style.storageKey}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(bgBase),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        when (style) {
+                                            LauncherBackgroundStyle.MIDNIGHT_CIRCUIT -> Image(
+                                                painter = painterResource(R.drawable.img_bg_midnight_circuit_1797624956714),
+                                                contentDescription = label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            LauncherBackgroundStyle.CARBON_AMBER -> Image(
+                                                painter = painterResource(R.drawable.img_bg_carbon_amber_1797624956599),
+                                                contentDescription = label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            LauncherBackgroundStyle.AURORA_DRIVE -> Image(
+                                                painter = painterResource(R.drawable.img_bg_aurora_drive_1797624957049),
+                                                contentDescription = label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            LauncherBackgroundStyle.MINIMAL_HORIZON -> Image(
+                                                painter = painterResource(R.drawable.img_bg_minimal_horizon_1797624957407),
+                                                contentDescription = label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            LauncherBackgroundStyle.THEME_GLOW -> Canvas(modifier = Modifier.fillMaxSize()) {
+                                                drawCircle(
+                                                    brush = Brush.radialGradient(
+                                                        colors = listOf(primaryColor.copy(alpha = 0.55f), Color.Transparent),
+                                                        center = Offset(size.width * 0.25f, size.height * 0.3f),
+                                                        radius = size.maxDimension * 0.8f
+                                                    ),
+                                                    radius = size.maxDimension * 0.8f,
+                                                    center = Offset(size.width * 0.25f, size.height * 0.3f)
+                                                )
+                                                drawCircle(
+                                                    brush = Brush.radialGradient(
+                                                        colors = listOf(secondaryColor.copy(alpha = 0.45f), Color.Transparent),
+                                                        center = Offset(size.width * 0.8f, size.height * 0.75f),
+                                                        radius = size.maxDimension * 0.75f
+                                                    ),
+                                                    radius = size.maxDimension * 0.75f,
+                                                    center = Offset(size.width * 0.8f, size.height * 0.75f)
+                                                )
+                                            }
+                                            LauncherBackgroundStyle.CYBER_GRID -> Canvas(modifier = Modifier.fillMaxSize()) {
+                                                val hy = size.height * 0.38f
+                                                drawLine(primaryColor, Offset(0f, hy), Offset(size.width, hy), 2f)
+                                                for (i in 0..6) {
+                                                    val bx = (i / 6f) * size.width
+                                                    val tx = size.width * 0.5f + (bx - size.width * 0.5f) * 0.2f
+                                                    drawLine(primaryColor.copy(alpha = 0.6f), Offset(tx, hy), Offset(bx, size.height), 1.5f)
+                                                }
+                                            }
+                                            LauncherBackgroundStyle.CARBON_MESH -> Canvas(modifier = Modifier.fillMaxSize()) {
+                                                val c = 8.dp.toPx()
+                                                val colsC = (size.width / c).toInt() + 1
+                                                val rowsC = (size.height / c).toInt() + 1
+                                                for (r in 0..rowsC) {
+                                                    for (col in 0..colsC) {
+                                                        drawRect(
+                                                            color = if ((r + col) % 2 == 0) Color(0xFF10151B) else Color(0xFF202934),
+                                                            topLeft = Offset(col * c, r * c),
+                                                            size = Size(c, c)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            LauncherBackgroundStyle.CUSTOM_PHOTO -> {
+                                                if (customWallpaperBitmap != null) {
+                                                    Image(
+                                                        bitmap = customWallpaperBitmap,
+                                                        contentDescription = label,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Wallpaper,
+                                                        contentDescription = label,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = onPickCustomPhoto,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("bg_pick_custom_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Wallpaper,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.bg_pick_custom_photo))
+            }
+
+            if (customWallpaperBitmap != null) {
+                OutlinedButton(
+                    onClick = onClearCustomPhoto,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("bg_clear_custom_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.bg_clear_custom_photo))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccentColorGroup(
     items: List<Pair<LauncherAccentStyle, String>>,
     selectedStyle: LauncherAccentStyle,
     onSelect: (LauncherAccentStyle) -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val singleRow = maxWidth >= 460.dp
-        if (singleRow) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items.forEach { (style, label) ->
-                    AccentColorChip(
-                        style = style,
-                        label = label,
-                        selected = selectedStyle == style,
-                        onClick = { onSelect(style) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        pair.forEach { (style, label) ->
-                            AccentColorChip(
-                                style = style,
-                                label = label,
-                                selected = selectedStyle == style,
-                                onClick = { onSelect(style) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+        val columns = if (maxWidth >= 460.dp) 4 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items.chunked(columns).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { (style, label) ->
+                        AccentColorChip(
+                            style = style,
+                            label = label,
+                            selected = selectedStyle == style,
+                            onClick = { onSelect(style) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(columns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1420,6 +1818,71 @@ private fun CardTransparencySelectorRow(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimpleFlowRow(
+    modifier: Modifier = Modifier,
+    horizontalSpacing: Dp = 8.dp,
+    verticalSpacing: Dp = 8.dp,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier
+    ) { measurables, constraints ->
+        val hGap = horizontalSpacing.roundToPx()
+        val vGap = verticalSpacing.roundToPx()
+        val maxWidth = constraints.maxWidth
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val rows = mutableListOf<List<Placeable>>()
+        var currentRow = mutableListOf<Placeable>()
+        var currentRowWidth = 0
+
+        measurables.forEach { measurable ->
+            val placeable = measurable.measure(childConstraints)
+            val neededWidth = if (currentRow.isEmpty()) placeable.width else currentRowWidth + hGap + placeable.width
+            if (currentRow.isNotEmpty() && maxWidth != Constraints.Infinity && neededWidth > maxWidth) {
+                rows.add(currentRow)
+                currentRow = mutableListOf(placeable)
+                currentRowWidth = placeable.width
+            } else {
+                currentRow.add(placeable)
+                currentRowWidth = neededWidth
+            }
+        }
+        if (currentRow.isNotEmpty()) {
+            rows.add(currentRow)
+        }
+
+        val totalHeight = rows.foldIndexed(0) { index, acc, row ->
+            val rowHeight = row.maxOfOrNull { it.height } ?: 0
+            acc + rowHeight + if (index < rows.lastIndex) vGap else 0
+        }.coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        val layoutWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            rows.maxOfOrNull { row ->
+                row.sumOf { it.width } + ((row.size - 1).coerceAtLeast(0) * hGap)
+            }?.coerceIn(constraints.minWidth, constraints.maxWidth) ?: constraints.minWidth
+        }
+
+        layout(layoutWidth, totalHeight) {
+            var y = 0
+            rows.forEach { row ->
+                val rowHeight = row.maxOfOrNull { it.height } ?: 0
+                var x = 0
+                row.forEach { placeable ->
+                    val yOffset = (rowHeight - placeable.height) / 2
+                    placeable.placeRelative(x, y + yOffset)
+                    x += placeable.width + hGap
+                }
+                y += rowHeight + vGap
             }
         }
     }

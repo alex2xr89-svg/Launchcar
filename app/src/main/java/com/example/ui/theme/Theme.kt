@@ -30,14 +30,52 @@ enum class LauncherAccentStyle(
     NORMAL_BLUE("normal_blue", false, Color(0xFF38BDF8), NormalBluePalette),
     NORMAL_AMBER("normal_amber", false, Color(0xFFF59E0B), NormalAmberPalette),
     NORMAL_EMERALD("normal_emerald", false, Color(0xFF34D399), NormalEmeraldPalette),
+    NORMAL_CRIMSON("normal_crimson", false, Color(0xFFFB7185), NormalCrimsonPalette),
+    NORMAL_VIOLET("normal_violet", false, Color(0xFFA78BFA), NormalVioletPalette),
+    NORMAL_GOLD("normal_gold", false, Color(0xFFFACC15), NormalGoldPalette),
+    NORMAL_ICE("normal_ice", false, Color(0xFF67E8F9), NormalIcePalette),
     NEON_CYAN("neon_cyan", true, Color(0xFF00F5FF), NeonCyanPalette),
     NEON_LIME("neon_lime", true, Color(0xFFB8FF00), NeonLimePalette),
     NEON_MAGENTA("neon_magenta", true, Color(0xFFFF2EF5), NeonMagentaPalette),
-    NEON_ORANGE("neon_orange", true, Color(0xFFFF6B00), NeonOrangePalette);
+    NEON_ORANGE("neon_orange", true, Color(0xFFFF6B00), NeonOrangePalette),
+    NEON_PURPLE("neon_purple", true, Color(0xFFBF00FF), NeonPurplePalette),
+    NEON_RED("neon_red", true, Color(0xFFFF1E56), NeonRedPalette),
+    NEON_BLUE("neon_blue", true, Color(0xFF00A3FF), NeonBluePalette),
+    NEON_GOLD("neon_gold", true, Color(0xFFFFD500), NeonGoldPalette),
+    NEON_GREEN("neon_green", true, Color(0xFF00FF66), NeonGreenPalette);
 
     companion object {
         fun fromKey(key: String?): LauncherAccentStyle =
             entries.firstOrNull { it.storageKey == key } ?: NORMAL_TEAL
+    }
+}
+
+enum class LauncherBackgroundStyle(val storageKey: String) {
+    THEME_GLOW("theme_glow"),
+    MIDNIGHT_CIRCUIT("midnight_circuit"),
+    CARBON_AMBER("carbon_amber"),
+    AURORA_DRIVE("aurora_drive"),
+    MINIMAL_HORIZON("minimal_horizon"),
+    CYBER_GRID("cyber_grid"),
+    CARBON_MESH("carbon_mesh"),
+    CUSTOM_PHOTO("custom_photo");
+
+    companion object {
+        fun fromKey(key: String?): LauncherBackgroundStyle =
+            entries.firstOrNull { it.storageKey == key } ?: THEME_GLOW
+    }
+}
+
+enum class MusicVisualizerStyle(val storageKey: String) {
+    BARS("bars"),
+    WAVE("wave"),
+    MIRROR("mirror"),
+    LED_DOTS("led_dots"),
+    PULSE_RING("pulse_ring");
+
+    companion object {
+        fun fromKey(key: String?): MusicVisualizerStyle =
+            entries.firstOrNull { it.storageKey == key } ?: BARS
     }
 }
 
