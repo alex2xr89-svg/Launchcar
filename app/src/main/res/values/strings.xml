@@ -225,6 +225,9 @@
     <string name="chat_clear_all">Limpiar todo</string>
     <string name="chat_dismiss_cd">Cerrar aviso</string>
     <string name="taskbar_messages_cd">Notificaciones de WhatsApp, Messenger, Facebook y Facebook Lite</string>
+    <string name="taskbar_battery_cd">Carga del teléfono por Wi-Fi</string>
+    <string name="taskbar_weather_cd">Clima actual en la barra inferior</string>
+    <string name="battery_phone_short_waiting">--%</string>
     <string name="notifications_card_title">Notificaciones</string>
     <string name="notifications_resize_cd">Redimensionar notificaciones</string>
     <string name="notifications_maximize_cd">Maximizar notificaciones</string>
@@ -276,4 +279,22 @@
     <string name="phone_battery_temp_format">%1$.1f °C</string>
     <string name="settings_card_phone_battery_title">Batería del teléfono (Wi-Fi)</string>
     <string name="settings_card_phone_battery_desc">Visualiza en tiempo real la carga eléctrica de tu celular por Wi-Fi</string>
+    <string name="android_auto_card_title">Android Auto</string>
+    <string name="android_auto_launch_button">Abrir Android Auto</string>
+    <string name="android_auto_choose_app">Elegir receptor</string>
+    <string name="android_auto_change_app">Cambiar app</string>
+    <string name="android_auto_mode_fullscreen">Completa</string>
+    <string name="android_auto_mode_split">Ventana</string>
+    <string name="android_auto_no_receiver">Sin receptor detectado</string>
+    <string name="android_auto_no_receiver_desc">Elige ZLink, TLink, Headunit Reloaded o cualquier app receptora.</string>
+    <string name="android_auto_ready_format">Receptor: %1$s</string>
+    <string name="android_auto_picker_title">Elegir app de Android Auto</string>
+    <string name="android_auto_auto_detect">Detección automática</string>
+    <string name="android_auto_auto_detect_desc">Usa automáticamente Headunit Reloaded, ZLink, TLink o CarLink</string>
+    <string name="android_auto_detected_section">Receptores detectados</string>
+    <string name="android_auto_all_apps_section">Todas las apps instaladas</string>
+    <string name="android_auto_resize_cd">Redimensionar tarjeta Android Auto</string>
+    <string name="android_auto_maximize_cd">Maximizar Android Auto</string>
+    <string name="settings_card_android_auto_title">Tarjeta Android Auto</string>
+    <string name="settings_card_android_auto_desc">Detecta y abre ZLink, Headunit Reloaded, TLink o tu receptor en pantalla completa o ventana</string>
 </resources>

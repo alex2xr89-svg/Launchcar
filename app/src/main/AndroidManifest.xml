@@ -40,6 +40,19 @@
         <package android:name="com.facebook.mlite" />
         <package android:name="com.facebook.katana" />
         <package android:name="com.facebook.lite" />
+        <package android:name="com.google.android.projection.gearhead" />
+        <package android:name="gb.xxy.hr" />
+        <package android:name="gb.xxy.trial" />
+        <package android:name="com.zjinnova.zlink" />
+        <package android:name="com.zjinnova.zlink5" />
+        <package android:name="com.zlink.zlink" />
+        <package android:name="com.tlink.tlink" />
+        <package android:name="com.carletter.carletter" />
+        <package android:name="cn.manstep.phonemirrorBox" />
+        <package android:name="com.paplink" />
+        <package android:name="com.syu.carlink" />
+        <package android:name="com.suding.speedplay" />
+        <package android:name="com.carbit.carlink" />
     </queries>
 
     <application

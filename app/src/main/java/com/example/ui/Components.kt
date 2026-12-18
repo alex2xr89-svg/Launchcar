@@ -24,13 +24,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -69,7 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.launcher.AppEntry
+import com.example.launcher.CompanionDeviceRole
 import com.example.launcher.LauncherSettingsState
+import com.example.launcher.RemoteBatterySnapshot
+import com.example.launcher.WeatherData
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -510,6 +519,11 @@ fun BottomTaskbar(
     currentPage: Int,
     clockText: String,
     unreadMessageCount: Int,
+    phoneBattery: RemoteBatterySnapshot? = null,
+    localBatteryPercent: Int = -1,
+    localIsCharging: Boolean = false,
+    companionRole: CompanionDeviceRole = CompanionDeviceRole.CAR_RECEIVER,
+    weather: WeatherData = WeatherData(),
     isTransparencyBarOpen: Boolean = false,
     isTranslucentCardsActive: Boolean = false,
     loadIcon: suspend (AppEntry) -> ImageBitmap?,
@@ -517,6 +531,7 @@ fun BottomTaskbar(
     onSelectDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMessages: () -> Unit,
+    onRefreshWeather: () -> Unit = {},
     onOpenTransparency: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
@@ -667,6 +682,98 @@ fun BottomTaskbar(
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
                                 )
                             }
+                        }
+                    }
+
+                    // Phone battery status pill next to messages
+                    val isTransmitter = companionRole == CompanionDeviceRole.PHONE_TRANSMITTER
+                    val batteryPct = if (isTransmitter) {
+                        localBatteryPercent
+                    } else {
+                        phoneBattery?.percent ?: -1
+                    }
+                    val batteryCharging = if (isTransmitter) {
+                        localIsCharging
+                    } else {
+                        phoneBattery?.isCharging == true
+                    }
+                    val batteryTint = when {
+                        batteryPct in 0..20 && !batteryCharging -> MaterialTheme.colorScheme.error
+                        batteryCharging -> Color(0xFF22C55E)
+                        batteryPct >= 0 -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        onClick = onOpenSettings,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("taskbar_battery_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (batteryCharging) {
+                                    Icons.Outlined.BatteryChargingFull
+                                } else {
+                                    Icons.Outlined.PhoneAndroid
+                                },
+                                contentDescription = stringResource(R.string.taskbar_battery_cd),
+                                tint = batteryTint,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (batteryPct >= 0) "$batteryPct%" else stringResource(R.string.battery_phone_short_waiting),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (batteryPct >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Weather pill next to messages / battery
+                    val weatherIcon = when (weather.weatherCode) {
+                        in 51..67, in 80..99 -> Icons.Rounded.WaterDrop
+                        in 1..48, in 71..77 -> Icons.Outlined.Cloud
+                        else -> Icons.Outlined.WbSunny
+                    }
+                    Surface(
+                        onClick = onRefreshWeather,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("taskbar_weather_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = weatherIcon,
+                                contentDescription = stringResource(R.string.taskbar_weather_cd),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "${weather.tempCelsius}°C",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
                         }
                     }
 

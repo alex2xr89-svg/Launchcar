@@ -44,6 +44,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.launcher.AppEntry
 import com.example.launcher.LauncherViewModel
@@ -89,6 +92,7 @@ class MainActivity : ComponentActivity() {
                         SystemBarStyle.dark(Color.Transparent.toArgb())
                     }
                 )
+                hideSystemStatusBar()
             }
 
             val baseDensity = LocalDensity.current
@@ -112,10 +116,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        hideSystemStatusBar()
+    }
+
+    private fun hideSystemStatusBar() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemStatusBar()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        hideSystemStatusBar()
         viewModel.refreshDefaultHomeStatus()
         viewModel.startGpsSpeedTracking()
     }
@@ -266,9 +286,6 @@ private fun VeloLauncherRoot(
                             onResetEqualizerFlat = viewModel::resetEqualizerFlat,
                             onSaveClockLayout = viewModel::saveClockCardLayout,
                             onResetClockLayout = viewModel::resetClockCardLayout,
-                            onSaveWeatherLayout = viewModel::saveWeatherCardLayout,
-                            onResetWeatherLayout = viewModel::resetWeatherCardLayout,
-                            onRefreshWeather = viewModel::refreshWeather,
                             onAddPhotos = viewModel::addPhotosFromPicker,
                             onNextPhoto = viewModel::advancePhoto,
                             onTogglePhotosPaused = viewModel::togglePhotosPaused,
@@ -279,10 +296,13 @@ private fun VeloLauncherRoot(
                             onResetPhotosLayout = viewModel::resetPhotosCardLayout,
                             onSaveNotificationsLayout = viewModel::saveNotificationsCardLayout,
                             onResetNotificationsLayout = viewModel::resetNotificationsCardLayout,
-                            onSavePhoneBatteryLayout = viewModel::savePhoneBatteryCardLayout,
-                            onResetPhoneBatteryLayout = viewModel::resetPhoneBatteryCardLayout,
                             onOpenChatApp = viewModel::openChatApp,
                             onClearChatNotifications = viewModel::clearChatNotifications,
+                            onLaunchAndroidAuto = { pkg -> viewModel.launchAndroidAuto(pkg) },
+                            onSelectAndroidAutoPackage = viewModel::setAndroidAutoPackage,
+                            onSelectAndroidAutoLaunchMode = viewModel::setAndroidAutoLaunchMode,
+                            onSaveAndroidAutoLayout = viewModel::saveAndroidAutoCardLayout,
+                            onResetAndroidAutoLayout = viewModel::resetAndroidAutoCardLayout,
                             onSaveEqualizerLayout = viewModel::saveEqualizerCardLayout,
                             onResetEqualizerLayout = viewModel::resetEqualizerCardLayout,
                             onRemoveCard = { card -> viewModel.setCardVisible(card, false) },
@@ -321,6 +341,11 @@ private fun VeloLauncherRoot(
                     currentPage = pagerState.currentPage,
                     clockText = uiState.clockText,
                     unreadMessageCount = uiState.chatNotifications.size,
+                    phoneBattery = uiState.phoneBattery,
+                    localBatteryPercent = uiState.batteryPercent,
+                    localIsCharging = uiState.isCharging,
+                    companionRole = uiState.settings.companionRole,
+                    weather = uiState.weather,
                     isTransparencyBarOpen = showTransparencyBar,
                     isTranslucentCardsActive = uiState.settings.cardOpacity < 0.99f,
                     loadIcon = viewModel::getAppIcon,
@@ -348,6 +373,7 @@ private fun VeloLauncherRoot(
                             showMessagesOverlay = !showMessagesOverlay
                         }
                     },
+                    onRefreshWeather = viewModel::refreshWeather,
                     onOpenTransparency = {
                         showMessagesOverlay = false
                         coroutineScope.launch {

@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.launcher.AndroidAutoLaunchMode
+import com.example.launcher.AndroidAutoRepository
+import com.example.launcher.AppEntry
 import com.example.launcher.CarChatNotification
 import com.example.launcher.CarEqualizerRepository
 import com.example.launcher.CarMediaRepository
@@ -30,7 +33,7 @@ import org.junit.Test
 class DashboardUnitTest {
 
     @Test
-    fun `card layout solver keeps all 9 default cards non overlapping and blocks collisions`() {
+    fun `card layout solver keeps all 8 default cards non overlapping and blocks collisions`() {
         val availW = 1000f
         val availH = 500f
         val minW = 210f
@@ -40,22 +43,21 @@ class DashboardUnitTest {
         val defaultBounds = CardLayoutSolver.DEFAULT_LAYOUTS.values.map {
             CardLayoutSolver.toBoundsPx(it, availW, availH, minW, minH)
         }
-        assertEquals(9, defaultBounds.size)
+        assertEquals(8, defaultBounds.size)
         assertFalse(CardLayoutSolver.hasAnyOverlap(defaultBounds, gap))
 
         val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
         val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
         val maps = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_MAPS, availW, availH, minW, minH)
+        val androidAuto = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ANDROID_AUTO, availW, availH, minW, minH)
         val notifications = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_NOTIFICATIONS, availW, availH, minW, minH)
-        val phoneBattery = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHONE_BATTERY, availW, availH, minW, minH)
         val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
-        val weather = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_WEATHER, availW, availH, minW, minH)
         val clock = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_CLOCK, availW, availH, minW, minH)
         val photos = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHOTOS, availW, availH, minW, minH)
 
         val movedRight = CardLayoutSolver.moveWithoutOverlap(
             moving = player,
-            others = listOf(odo, maps, notifications, phoneBattery, eq, weather, clock, photos),
+            others = listOf(odo, maps, androidAuto, notifications, eq, clock, photos),
             dragDx = 200f,
             dragDy = 0f,
             availW = availW,
@@ -64,6 +66,7 @@ class DashboardUnitTest {
         )
         assertFalse(CardLayoutSolver.overlaps(movedRight, odo, gap))
         assertFalse(CardLayoutSolver.overlaps(movedRight, maps, gap))
+        assertFalse(CardLayoutSolver.overlaps(movedRight, androidAuto, gap))
         assertFalse(CardLayoutSolver.overlaps(movedRight, notifications, gap))
         assertTrue(movedRight.right <= odo.left - gap + 0.5f)
     }
@@ -102,21 +105,20 @@ class DashboardUnitTest {
         val customSettings = LauncherSettingsState(
             showPlayerCard = true,
             showMapsCard = false,
+            showAndroidAutoCard = false,
             showOdometerCard = true,
             showNotificationsCard = false,
-            showPhoneBatteryCard = false,
             showEqualizerCard = false,
-            showClockCard = false,
-            showWeatherCard = true,
+            showClockCard = true,
             showPhotosCard = false
         )
         assertEquals(
-            listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER, DashboardCard.WEATHER),
+            listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER, DashboardCard.CLOCK),
             customSettings.visibleCards()
         )
-        assertTrue(customSettings.isCardVisible(DashboardCard.WEATHER))
-        assertFalse(customSettings.isCardVisible(DashboardCard.CLOCK))
-        assertFalse(customSettings.isCardVisible(DashboardCard.PHONE_BATTERY))
+        assertTrue(customSettings.isCardVisible(DashboardCard.CLOCK))
+        assertFalse(customSettings.isCardVisible(DashboardCard.PHOTOS))
+        assertFalse(customSettings.isCardVisible(DashboardCard.ANDROID_AUTO))
 
         val bassBands = CarEqualizerRepository.computePresetBands(
             preset = EqualizerPreset.BASS,
@@ -333,21 +335,21 @@ class DashboardUnitTest {
         val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
         val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
         val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
-        val weather = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_WEATHER, availW, availH, minW, minH)
-        // Notice top-right slot (MAPS) is free! (odo is at x=345..655, top-right is x=690..1000)
-        val others = listOf(odo, eq, weather)
+        val clock = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_CLOCK, availW, availH, minW, minH)
+        // Row 0 slot 3 (top-right, x=765..1000) is free! Odometer spans x=255..490.
+        val others = listOf(odo, eq, clock)
 
-        // Dragging right by 360px crosses over the odometer (which spans x=345..655)
-        val overOdo = CardLayoutSolver.moveFreelyInBounds(player, dragDx = 360f, dragDy = 0f, availW = availW, availH = availH)
-        assertEquals(360f, overOdo.left, 0.5f)
+        // Dragging right by 260px crosses over the odometer (which spans x=255..490)
+        val overOdo = CardLayoutSolver.moveFreelyInBounds(player, dragDx = 260f, dragDy = 0f, availW = availW, availH = availH)
+        assertEquals(260f, overOdo.left, 0.5f)
         // Dropping directly on top of the odometer is blocked -> null (caller reverts to origin)
         assertNull(CardLayoutSolver.findValidDropNear(overOdo, others, availW, availH, gap))
 
         // Continuing across into the empty top-right space succeeds and stays there
-        val intoEmptyTopRight = CardLayoutSolver.moveFreelyInBounds(overOdo, dragDx = 330f, dragDy = 0f, availW = availW, availH = availH)
+        val intoEmptyTopRight = CardLayoutSolver.moveFreelyInBounds(overOdo, dragDx = 505f, dragDy = 0f, availW = availW, availH = availH)
         val validDrop = CardLayoutSolver.findValidDropNear(intoEmptyTopRight, others, availW, availH, gap)
         assertNotNull(validDrop)
-        assertTrue(validDrop!!.left >= 667f)
+        assertTrue(validDrop!!.left >= 740f)
     }
 
     @Test
@@ -445,5 +447,35 @@ class DashboardUnitTest {
         assertEquals(0.25f, LauncherSettingsState.opacityFromTransparency(0.75f), 0.0001f)
         assertEquals(1.0f, LauncherSettingsState.opacityFromTransparency(-0.2f), 0.0001f)
         assertEquals(0.0f, LauncherSettingsState.opacityFromTransparency(1.5f), 0.0001f)
+    }
+
+    @Test
+    fun `android auto receiver detection prioritizes known apps keywords and user override`() {
+        val installed = listOf(
+            AppEntry("com.spotify.music", "com.spotify.MainActivity", "Spotify", false),
+            AppEntry("com.zjinnova.zlink", "com.zjinnova.zlink.Main", "ZLink", false),
+            AppEntry("gb.xxy.hr", "gb.xxy.hr.Main", "Headunit Reloaded", false),
+            AppEntry("com.custom.autokit.dongle", "com.custom.Main", "AutoKit Pro", false)
+        )
+
+        val (detected, active) = AndroidAutoRepository.resolveReceivers(installed, preferredPackage = "")
+        assertEquals(3, detected.size)
+        // Known priority order puts Headunit Reloaded first when no override is set
+        assertEquals("gb.xxy.hr", active?.packageName)
+        assertTrue(detected.any { it.packageName == "com.zjinnova.zlink" })
+        assertTrue(detected.any { it.packageName == "com.custom.autokit.dongle" })
+
+        // Explicit user preference (even a non-receiver app like Spotify or ZLink) wins as active receiver
+        val (detectedOverride, activeOverride) = AndroidAutoRepository.resolveReceivers(
+            installed,
+            preferredPackage = "com.spotify.music"
+        )
+        assertEquals("com.spotify.music", activeOverride?.packageName)
+        assertEquals(4, detectedOverride.size)
+
+        // Launch mode serialization roundtrip
+        assertEquals(AndroidAutoLaunchMode.SPLIT_SCREEN, AndroidAutoLaunchMode.fromKey("split_screen"))
+        assertEquals(AndroidAutoLaunchMode.FULLSCREEN, AndroidAutoLaunchMode.fromKey("fullscreen"))
+        assertEquals(AndroidAutoLaunchMode.FULLSCREEN, AndroidAutoLaunchMode.fromKey(null))
     }
 }

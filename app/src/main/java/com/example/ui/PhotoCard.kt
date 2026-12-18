@@ -71,6 +71,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -255,17 +257,33 @@ fun PhotoCard(
             val padH = (12f * scale).dp
             val padV = (10f * scale).dp
             val topPad = if (isMaximized) maxOf(padV, 30.dp) else padV
+            val isShowingPhotoStage = !showConfigPanel && !photosState.isImporting && totalCount > 0
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = padH, end = padH, top = topPad, bottom = padV),
-                verticalArrangement = Arrangement.spacedBy((6f * scale).dp)
-            ) {
-                // Header Bar
+            val headerBar: @Composable (Boolean) -> Unit = { overlaid ->
+                val pillBg = if (overlaid) {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                } else {
+                    Color.Transparent
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (overlaid) {
+                                Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Black.copy(alpha = 0.56f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
+                                    .padding(start = padH, end = padH, top = topPad, bottom = 10.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .pointerInput(isMaximized) {
                             detectTapGestures(
                                 onTap = {
@@ -282,413 +300,445 @@ fun PhotoCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
-                        modifier = Modifier.weight(1f)
+                    Surface(
+                        color = pillBg,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = CircleShape
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (overlaid) 8.dp else 0.dp,
+                                vertical = if (overlaid) 4.dp else 0.dp
+                            )
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoLibrary,
-                                contentDescription = stringResource(R.string.photos_card_title),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier
-                                    .padding((5f * scale).dp)
-                                    .size((14f * scale).dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = stringResource(R.string.photos_card_title),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = (13f * scale).sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = when {
-                                    photosState.isImporting -> stringResource(R.string.photos_importing_label)
-                                    totalCount == 0 -> intervalLabel
-                                    photosState.isPaused -> "$displayPos/$totalCount · ${stringResource(R.string.photos_paused_label)}"
-                                    else -> "$displayPos/$totalCount · $intervalLabel"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = (10f * scale).sp
-                                ),
-                                color = if (photosState.isPaused && totalCount > 0) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val iconSize = (15f * scale).dp.coerceAtLeast(14.dp)
-                        val btnSize = (30f * scale).dp.coerceAtLeast(28.dp)
-                        val moveDesc = stringResource(R.string.card_move_cd)
-
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .semantics { contentDescription = moveDesc }
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragStart = { currentOnStartMove() },
-                                        onDragEnd = { currentOnEndMove() },
-                                        onDragCancel = { currentOnEndMove() },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            currentOnDragMove(dragAmount.x, dragAmount.y)
-                                        }
-                                    )
-                                }
-                                .testTag("photos_move_handle"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenWith,
-                                contentDescription = moveDesc,
-                                tint = if (isMoving) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                currentOnBringToFront()
-                                showConfigPanel = !showConfigPanel
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .testTag("photos_interval_config_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Timer,
-                                contentDescription = stringResource(R.string.photos_interval_toggle_cd),
-                                tint = if (showConfigPanel) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { launchPhotoPicker() },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .testTag("photos_add_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AddPhotoAlternate,
-                                contentDescription = stringResource(R.string.photos_add_button),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                currentOnBringToFront()
-                                currentOnToggleMaximize(!isMaximized)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .testTag("photos_maximize_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isMaximized) {
-                                    Icons.Rounded.CloseFullscreen
-                                } else {
-                                    Icons.Rounded.OpenInFull
-                                },
-                                contentDescription = stringResource(
-                                    if (isMaximized) R.string.player_restore_size else R.string.photos_maximize_cd
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = onRemoveCard,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(btnSize)
-                                .testTag("photos_remove_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.card_remove_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
-                    }
-                }
-
-                // Content Stage
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(
-                            end = if (isMaximized) 0.dp else 14.dp,
-                            bottom = if (isMaximized) 0.dp else 10.dp
-                        )
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            effectiveInnerSurfaceColor(
-                                baseColor = MaterialTheme.colorScheme.surfaceVariant,
-                                cardOpacity = cardOpacity,
-                                minAlpha = 0.14f
-                            )
-                        )
-                ) {
-                    if (showConfigPanel) {
-                        PhotoIntervalConfigPanel(
-                            currentIntervalSeconds = photosState.intervalSeconds,
-                            photoCount = totalCount,
-                            onSelectIntervalSeconds = { sec ->
-                                onSetIntervalSeconds(sec)
-                            },
-                            onPickPhotos = { launchPhotoPicker() },
-                            onRemoveCurrentPhoto = onRemoveCurrentPhoto,
-                            onClearAllPhotos = onClearAllPhotos,
-                            onClose = {
-                                focusManager.clearFocus()
-                                showConfigPanel = false
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = stringResource(R.string.photos_card_title),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .padding((5f * scale).dp)
+                                        .size((14f * scale).dp)
+                                )
                             }
-                        )
-                    } else if (photosState.isImporting && totalCount == 0) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(30.dp)
-                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.photos_card_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = (13f * scale).sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when {
+                                        photosState.isImporting -> stringResource(R.string.photos_importing_label)
+                                        totalCount == 0 -> intervalLabel
+                                        photosState.isPaused -> "$displayPos/$totalCount · ${stringResource(R.string.photos_paused_label)}"
+                                        else -> "$displayPos/$totalCount · $intervalLabel"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = (10f * scale).sp
+                                    ),
+                                    color = if (photosState.isPaused && totalCount > 0) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    } else if (totalCount == 0) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                    }
+
+                    Surface(
+                        color = pillBg,
+                        shape = CircleShape
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = if (overlaid) 4.dp else 0.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoLibrary,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size((24f * scale).dp.coerceAtLeast(20.dp))
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.photos_empty_title),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = (12.5f * scale).sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.photos_empty_desc),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = (10.5f * scale).sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            FilledTonalButton(
+                            val iconSize = (15f * scale).dp.coerceAtLeast(14.dp)
+                            val btnSize = (30f * scale).dp.coerceAtLeast(28.dp)
+                            val moveDesc = stringResource(R.string.card_move_cd)
+
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .semantics { contentDescription = moveDesc }
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { currentOnStartMove() },
+                                            onDragEnd = { currentOnEndMove() },
+                                            onDragCancel = { currentOnEndMove() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentOnDragMove(dragAmount.x, dragAmount.y)
+                                            }
+                                        )
+                                    }
+                                    .testTag("photos_move_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenWith,
+                                    contentDescription = moveDesc,
+                                    tint = if (isMoving) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    showConfigPanel = !showConfigPanel
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .testTag("photos_interval_config_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = stringResource(R.string.photos_interval_toggle_cd),
+                                    tint = if (showConfigPanel) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
                                 onClick = { launchPhotoPicker() },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("photos_empty_pick_button")
+                                    .size(btnSize)
+                                    .testTag("photos_add_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.AddPhotoAlternate,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    contentDescription = stringResource(R.string.photos_add_button),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(iconSize)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.photos_add_button),
-                                    fontSize = 12.sp
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(!isMaximized)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .testTag("photos_maximize_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isMaximized) {
+                                        Icons.Rounded.CloseFullscreen
+                                    } else {
+                                        Icons.Rounded.OpenInFull
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isMaximized) R.string.player_restore_size else R.string.photos_maximize_cd
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(iconSize)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onRemoveCard,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(btnSize)
+                                    .testTag("photos_remove_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.card_remove_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(iconSize)
                                 )
                             }
                         }
-                    } else {
-                        val activeBitmap = photosState.activeBitmap
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(totalCount, isMaximized) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            currentOnBringToFront()
-                                            if (totalCount > 1) {
-                                                currentOnNextPhoto()
-                                            }
-                                        },
-                                        onDoubleTap = {
-                                            currentOnBringToFront()
-                                            currentOnToggleMaximize(!isMaximized)
-                                        }
-                                    )
-                                }
-                                .testTag("photo_slideshow_stage"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Crossfade(
-                                targetState = activeBitmap,
-                                animationSpec = tween(durationMillis = 450),
-                                label = "photoCrossfade"
-                            ) { bmp ->
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp,
-                                        contentDescription = stringResource(R.string.photos_card_title),
-                                        contentScale = if (isMaximized) ContentScale.Fit else ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                    }
-                                }
-                            }
+                    }
+                }
+            }
 
-                            // Bottom-start interval pill (tap to adjust time)
+            if (isShowingPhotoStage) {
+                val activeBitmap = photosState.activeBitmap
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(totalCount, isMaximized) {
+                            detectTapGestures(
+                                onTap = {
+                                    currentOnBringToFront()
+                                    if (totalCount > 1) {
+                                        currentOnNextPhoto()
+                                    }
+                                },
+                                onDoubleTap = {
+                                    currentOnBringToFront()
+                                    currentOnToggleMaximize(!isMaximized)
+                                }
+                            )
+                        }
+                        .testTag("photo_slideshow_stage"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Crossfade(
+                        targetState = activeBitmap,
+                        animationSpec = tween(durationMillis = 450),
+                        label = "photoCrossfade",
+                        modifier = Modifier.fillMaxSize()
+                    ) { bmp ->
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = stringResource(R.string.photos_card_title),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Floating Header Bar at top of full-bleed photo
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                    ) {
+                        headerBar(true)
+                    }
+
+                    // Bottom-start interval pill (tap to adjust time)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                currentOnBringToFront()
+                                showConfigPanel = true
+                            }
+                            .testTag("photos_interval_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Timer,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = intervalLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    // Bottom-end Pause/Play + Next controls when 2+ photos
+                    if (totalCount > 1) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 42.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    onTogglePaused()
+                                },
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(8.dp)
                                     .minimumInteractiveComponentSize()
-                                    .clickable {
-                                        currentOnBringToFront()
-                                        showConfigPanel = true
-                                    }
-                                    .testTag("photos_interval_badge")
+                                    .size(32.dp)
+                                    .testTag("photos_pause_resume_button")
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Timer,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = intervalLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold
+                                        imageVector = if (photosState.isPaused) {
+                                            Icons.Rounded.PlayArrow
+                                        } else {
+                                            Icons.Rounded.Pause
+                                        },
+                                        contentDescription = stringResource(
+                                            if (photosState.isPaused) R.string.photos_resume_cd
+                                            else R.string.photos_pause_cd
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        tint = if (photosState.isPaused) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
 
-                            // Bottom-end Pause/Play + Next controls when 2+ photos
-                            if (totalCount > 1) {
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        onClick = {
-                                            currentOnBringToFront()
-                                            onTogglePaused()
-                                        },
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                                        shape = CircleShape,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .size(32.dp)
-                                            .testTag("photos_pause_resume_button")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = if (photosState.isPaused) {
-                                                    Icons.Rounded.PlayArrow
-                                                } else {
-                                                    Icons.Rounded.Pause
-                                                },
-                                                contentDescription = stringResource(
-                                                    if (photosState.isPaused) R.string.photos_resume_cd
-                                                    else R.string.photos_pause_cd
-                                                ),
-                                                tint = if (photosState.isPaused) {
-                                                    MaterialTheme.colorScheme.secondary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
+                            Surface(
+                                onClick = {
+                                    currentOnBringToFront()
+                                    onNextPhoto()
+                                },
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(32.dp)
+                                    .testTag("photos_next_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = stringResource(R.string.photos_next_cd),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = padH, end = padH, top = topPad, bottom = padV),
+                    verticalArrangement = Arrangement.spacedBy((6f * scale).dp)
+                ) {
+                    headerBar(false)
 
-                                    Surface(
-                                        onClick = {
-                                            currentOnBringToFront()
-                                            onNextPhoto()
-                                        },
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                                        shape = CircleShape,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .size(32.dp)
-                                            .testTag("photos_next_button")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SkipNext,
-                                                contentDescription = stringResource(R.string.photos_next_cd),
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
+                    // Content Stage (Config / Importing / Empty)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                effectiveInnerSurfaceColor(
+                                    baseColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    cardOpacity = cardOpacity,
+                                    minAlpha = 0.14f
+                                )
+                            )
+                    ) {
+                        if (showConfigPanel) {
+                            PhotoIntervalConfigPanel(
+                                currentIntervalSeconds = photosState.intervalSeconds,
+                                photoCount = totalCount,
+                                onSelectIntervalSeconds = { sec ->
+                                    onSetIntervalSeconds(sec)
+                                },
+                                onPickPhotos = { launchPhotoPicker() },
+                                onRemoveCurrentPhoto = onRemoveCurrentPhoto,
+                                onClearAllPhotos = onClearAllPhotos,
+                                onClose = {
+                                    focusManager.clearFocus()
+                                    showConfigPanel = false
+                                }
+                            )
+                        } else if (photosState.isImporting) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size((24f * scale).dp.coerceAtLeast(20.dp))
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.photos_empty_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = (12.5f * scale).sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.photos_empty_desc),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = (10.5f * scale).sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FilledTonalButton(
+                                    onClick = { launchPhotoPicker() },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("photos_empty_pick_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.photos_add_button),
+                                        fontSize = 12.sp
+                                    )
                                 }
                             }
                         }

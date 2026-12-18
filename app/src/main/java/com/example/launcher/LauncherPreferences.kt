@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherThemeMode
@@ -31,50 +32,47 @@ data class LauncherSettingsState(
     val pinsInitialized: Boolean = false,
     val showPlayerCard: Boolean = true,
     val showMapsCard: Boolean = true,
+    val showAndroidAutoCard: Boolean = true,
     val showOdometerCard: Boolean = true,
     val showNotificationsCard: Boolean = true,
-    val showPhoneBatteryCard: Boolean = true,
     val showEqualizerCard: Boolean = true,
     val showClockCard: Boolean = true,
-    val showWeatherCard: Boolean = true,
     val showPhotosCard: Boolean = true,
+    val androidAutoPackage: String = "",
+    val androidAutoLaunchMode: AndroidAutoLaunchMode = AndroidAutoLaunchMode.FULLSCREEN,
     val odometerDisplayMode: OdometerDisplayMode = OdometerDisplayMode.ANALOG,
-    val playerWidthFraction: Float = 0.31f,
-    val playerHeightFraction: Float = 0.31f,
-    val playerPosXFraction: Float = 0.0f,
-    val playerPosYFraction: Float = 0.0f,
-    val mapsWidthFraction: Float = 0.31f,
-    val mapsHeightFraction: Float = 0.31f,
-    val mapsPosXFraction: Float = 1.0f,
-    val mapsPosYFraction: Float = 0.0f,
-    val odometerWidthFraction: Float = 0.31f,
-    val odometerHeightFraction: Float = 0.31f,
-    val odometerPosXFraction: Float = 0.5f,
-    val odometerPosYFraction: Float = 0.0f,
-    val notificationsWidthFraction: Float = 0.31f,
-    val notificationsHeightFraction: Float = 0.31f,
-    val notificationsPosXFraction: Float = 0.0f,
-    val notificationsPosYFraction: Float = 0.5f,
-    val phoneBatteryWidthFraction: Float = 0.31f,
-    val phoneBatteryHeightFraction: Float = 0.31f,
-    val phoneBatteryPosXFraction: Float = 0.5f,
-    val phoneBatteryPosYFraction: Float = 0.5f,
-    val equalizerWidthFraction: Float = 0.31f,
-    val equalizerHeightFraction: Float = 0.31f,
-    val equalizerPosXFraction: Float = 1.0f,
-    val equalizerPosYFraction: Float = 0.5f,
-    val weatherWidthFraction: Float = 0.31f,
-    val weatherHeightFraction: Float = 0.31f,
-    val weatherPosXFraction: Float = 0.0f,
-    val weatherPosYFraction: Float = 1.0f,
-    val clockWidthFraction: Float = 0.31f,
-    val clockHeightFraction: Float = 0.31f,
-    val clockPosXFraction: Float = 0.5f,
-    val clockPosYFraction: Float = 1.0f,
-    val photosWidthFraction: Float = 0.31f,
-    val photosHeightFraction: Float = 0.31f,
-    val photosPosXFraction: Float = 1.0f,
-    val photosPosYFraction: Float = 1.0f,
+    val playerWidthFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.widthFraction,
+    val playerHeightFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.heightFraction,
+    val playerPosXFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.posXFraction,
+    val playerPosYFraction: Float = CardLayoutSolver.DEFAULT_PLAYER.posYFraction,
+    val mapsWidthFraction: Float = CardLayoutSolver.DEFAULT_MAPS.widthFraction,
+    val mapsHeightFraction: Float = CardLayoutSolver.DEFAULT_MAPS.heightFraction,
+    val mapsPosXFraction: Float = CardLayoutSolver.DEFAULT_MAPS.posXFraction,
+    val mapsPosYFraction: Float = CardLayoutSolver.DEFAULT_MAPS.posYFraction,
+    val androidAutoWidthFraction: Float = CardLayoutSolver.DEFAULT_ANDROID_AUTO.widthFraction,
+    val androidAutoHeightFraction: Float = CardLayoutSolver.DEFAULT_ANDROID_AUTO.heightFraction,
+    val androidAutoPosXFraction: Float = CardLayoutSolver.DEFAULT_ANDROID_AUTO.posXFraction,
+    val androidAutoPosYFraction: Float = CardLayoutSolver.DEFAULT_ANDROID_AUTO.posYFraction,
+    val odometerWidthFraction: Float = CardLayoutSolver.DEFAULT_ODOMETER.widthFraction,
+    val odometerHeightFraction: Float = CardLayoutSolver.DEFAULT_ODOMETER.heightFraction,
+    val odometerPosXFraction: Float = CardLayoutSolver.DEFAULT_ODOMETER.posXFraction,
+    val odometerPosYFraction: Float = CardLayoutSolver.DEFAULT_ODOMETER.posYFraction,
+    val notificationsWidthFraction: Float = CardLayoutSolver.DEFAULT_NOTIFICATIONS.widthFraction,
+    val notificationsHeightFraction: Float = CardLayoutSolver.DEFAULT_NOTIFICATIONS.heightFraction,
+    val notificationsPosXFraction: Float = CardLayoutSolver.DEFAULT_NOTIFICATIONS.posXFraction,
+    val notificationsPosYFraction: Float = CardLayoutSolver.DEFAULT_NOTIFICATIONS.posYFraction,
+    val equalizerWidthFraction: Float = CardLayoutSolver.DEFAULT_EQUALIZER.widthFraction,
+    val equalizerHeightFraction: Float = CardLayoutSolver.DEFAULT_EQUALIZER.heightFraction,
+    val equalizerPosXFraction: Float = CardLayoutSolver.DEFAULT_EQUALIZER.posXFraction,
+    val equalizerPosYFraction: Float = CardLayoutSolver.DEFAULT_EQUALIZER.posYFraction,
+    val clockWidthFraction: Float = CardLayoutSolver.DEFAULT_CLOCK.widthFraction,
+    val clockHeightFraction: Float = CardLayoutSolver.DEFAULT_CLOCK.heightFraction,
+    val clockPosXFraction: Float = CardLayoutSolver.DEFAULT_CLOCK.posXFraction,
+    val clockPosYFraction: Float = CardLayoutSolver.DEFAULT_CLOCK.posYFraction,
+    val photosWidthFraction: Float = CardLayoutSolver.DEFAULT_PHOTOS.widthFraction,
+    val photosHeightFraction: Float = CardLayoutSolver.DEFAULT_PHOTOS.heightFraction,
+    val photosPosXFraction: Float = CardLayoutSolver.DEFAULT_PHOTOS.posXFraction,
+    val photosPosYFraction: Float = CardLayoutSolver.DEFAULT_PHOTOS.posYFraction,
     val photoPathsRaw: String = "",
     val photoIntervalSeconds: Int = 10,
     val photosPaused: Boolean = false,
@@ -93,12 +91,11 @@ data class LauncherSettingsState(
     fun isCardVisible(card: DashboardCard): Boolean = when (card) {
         DashboardCard.PLAYER -> showPlayerCard
         DashboardCard.MAPS -> showMapsCard
+        DashboardCard.ANDROID_AUTO -> showAndroidAutoCard
         DashboardCard.ODOMETER -> showOdometerCard
         DashboardCard.NOTIFICATIONS -> showNotificationsCard
-        DashboardCard.PHONE_BATTERY -> showPhoneBatteryCard
         DashboardCard.EQUALIZER -> showEqualizerCard
         DashboardCard.CLOCK -> showClockCard
-        DashboardCard.WEATHER -> showWeatherCard
         DashboardCard.PHOTOS -> showPhotosCard
     }
 
@@ -147,6 +144,14 @@ class LauncherPreferences(private val context: Context) {
         val MAPS_POS_X_FRACTION = floatPreferencesKey("maps_pos_x_fraction")
         val MAPS_POS_Y_FRACTION = floatPreferencesKey("maps_pos_y_fraction")
         val MAPS_LAYOUT_CUSTOMIZED = booleanPreferencesKey("maps_layout_customized")
+        val SHOW_ANDROID_AUTO_CARD = booleanPreferencesKey("show_android_auto_card")
+        val ANDROID_AUTO_WIDTH_FRACTION = floatPreferencesKey("android_auto_width_fraction")
+        val ANDROID_AUTO_HEIGHT_FRACTION = floatPreferencesKey("android_auto_height_fraction")
+        val ANDROID_AUTO_POS_X_FRACTION = floatPreferencesKey("android_auto_pos_x_fraction")
+        val ANDROID_AUTO_POS_Y_FRACTION = floatPreferencesKey("android_auto_pos_y_fraction")
+        val ANDROID_AUTO_LAYOUT_CUSTOMIZED = booleanPreferencesKey("android_auto_layout_customized")
+        val ANDROID_AUTO_PACKAGE = stringPreferencesKey("android_auto_package")
+        val ANDROID_AUTO_LAUNCH_MODE = stringPreferencesKey("android_auto_launch_mode")
         val ODOMETER_WIDTH_FRACTION = floatPreferencesKey("odometer_width_fraction")
         val ODOMETER_HEIGHT_FRACTION = floatPreferencesKey("odometer_height_fraction")
         val ODOMETER_POS_X_FRACTION = floatPreferencesKey("odometer_pos_x_fraction")
@@ -170,12 +175,6 @@ class LauncherPreferences(private val context: Context) {
         val NOTIFICATIONS_POS_X_FRACTION = floatPreferencesKey("notifications_pos_x_fraction")
         val NOTIFICATIONS_POS_Y_FRACTION = floatPreferencesKey("notifications_pos_y_fraction")
         val NOTIFICATIONS_LAYOUT_CUSTOMIZED = booleanPreferencesKey("notifications_layout_customized")
-        val SHOW_PHONE_BATTERY_CARD = booleanPreferencesKey("show_phone_battery_card")
-        val PHONE_BATTERY_WIDTH_FRACTION = floatPreferencesKey("phone_battery_width_fraction")
-        val PHONE_BATTERY_HEIGHT_FRACTION = floatPreferencesKey("phone_battery_height_fraction")
-        val PHONE_BATTERY_POS_X_FRACTION = floatPreferencesKey("phone_battery_pos_x_fraction")
-        val PHONE_BATTERY_POS_Y_FRACTION = floatPreferencesKey("phone_battery_pos_y_fraction")
-        val PHONE_BATTERY_LAYOUT_CUSTOMIZED = booleanPreferencesKey("phone_battery_layout_customized")
         val SHOW_EQUALIZER_CARD = booleanPreferencesKey("show_equalizer_card")
         val SHOW_CLOCK_CARD = booleanPreferencesKey("show_clock_card")
         val CLOCK_WIDTH_FRACTION = floatPreferencesKey("clock_width_fraction")
@@ -183,12 +182,6 @@ class LauncherPreferences(private val context: Context) {
         val CLOCK_POS_X_FRACTION = floatPreferencesKey("clock_pos_x_fraction")
         val CLOCK_POS_Y_FRACTION = floatPreferencesKey("clock_pos_y_fraction")
         val CLOCK_LAYOUT_CUSTOMIZED = booleanPreferencesKey("clock_layout_customized")
-        val SHOW_WEATHER_CARD = booleanPreferencesKey("show_weather_card")
-        val WEATHER_WIDTH_FRACTION = floatPreferencesKey("weather_width_fraction")
-        val WEATHER_HEIGHT_FRACTION = floatPreferencesKey("weather_height_fraction")
-        val WEATHER_POS_X_FRACTION = floatPreferencesKey("weather_pos_x_fraction")
-        val WEATHER_POS_Y_FRACTION = floatPreferencesKey("weather_pos_y_fraction")
-        val WEATHER_LAYOUT_CUSTOMIZED = booleanPreferencesKey("weather_layout_customized")
         val SHOW_PHOTOS_CARD = booleanPreferencesKey("show_photos_card")
         val PHOTOS_WIDTH_FRACTION = floatPreferencesKey("photos_width_fraction")
         val PHOTOS_HEIGHT_FRACTION = floatPreferencesKey("photos_height_fraction")
@@ -217,200 +210,178 @@ class LauncherPreferences(private val context: Context) {
         }
         val playerCustomized = prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] ?: false
         val playerW = if (playerCustomized) {
-            (prefs[Keys.PLAYER_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.PLAYER_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_PLAYER.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_PLAYER.widthFraction
         }
         val playerH = if (playerCustomized) {
-            (prefs[Keys.PLAYER_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.PLAYER_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_PLAYER.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_PLAYER.heightFraction
         }
         val playerX = if (playerCustomized) {
-            (prefs[Keys.PLAYER_POS_X_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
+            (prefs[Keys.PLAYER_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_PLAYER.posXFraction).coerceIn(0f, 1f)
         } else {
-            0.0f
+            CardLayoutSolver.DEFAULT_PLAYER.posXFraction
         }
         val playerY = if (playerCustomized) {
-            (prefs[Keys.PLAYER_POS_Y_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
+            (prefs[Keys.PLAYER_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_PLAYER.posYFraction).coerceIn(0f, 1f)
         } else {
-            0.0f
+            CardLayoutSolver.DEFAULT_PLAYER.posYFraction
         }
 
         val mapsCustomized = prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] ?: false
         val mapsW = if (mapsCustomized) {
-            (prefs[Keys.MAPS_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.MAPS_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_MAPS.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_MAPS.widthFraction
         }
         val mapsH = if (mapsCustomized) {
-            (prefs[Keys.MAPS_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.MAPS_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_MAPS.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_MAPS.heightFraction
         }
         val mapsX = if (mapsCustomized) {
-            (prefs[Keys.MAPS_POS_X_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+            (prefs[Keys.MAPS_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_MAPS.posXFraction).coerceIn(0f, 1f)
         } else {
-            1.0f
+            CardLayoutSolver.DEFAULT_MAPS.posXFraction
         }
         val mapsY = if (mapsCustomized) {
-            (prefs[Keys.MAPS_POS_Y_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
+            (prefs[Keys.MAPS_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_MAPS.posYFraction).coerceIn(0f, 1f)
         } else {
-            0.0f
+            CardLayoutSolver.DEFAULT_MAPS.posYFraction
+        }
+
+        val aaCustomized = prefs[Keys.ANDROID_AUTO_LAYOUT_CUSTOMIZED] ?: false
+        val aaW = if (aaCustomized) {
+            (prefs[Keys.ANDROID_AUTO_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_ANDROID_AUTO.widthFraction).coerceIn(0.18f, 1.0f)
+        } else {
+            CardLayoutSolver.DEFAULT_ANDROID_AUTO.widthFraction
+        }
+        val aaH = if (aaCustomized) {
+            (prefs[Keys.ANDROID_AUTO_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_ANDROID_AUTO.heightFraction).coerceIn(0.18f, 1.0f)
+        } else {
+            CardLayoutSolver.DEFAULT_ANDROID_AUTO.heightFraction
+        }
+        val aaX = if (aaCustomized) {
+            (prefs[Keys.ANDROID_AUTO_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_ANDROID_AUTO.posXFraction).coerceIn(0f, 1f)
+        } else {
+            CardLayoutSolver.DEFAULT_ANDROID_AUTO.posXFraction
+        }
+        val aaY = if (aaCustomized) {
+            (prefs[Keys.ANDROID_AUTO_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_ANDROID_AUTO.posYFraction).coerceIn(0f, 1f)
+        } else {
+            CardLayoutSolver.DEFAULT_ANDROID_AUTO.posYFraction
         }
 
         val odoCustomized = prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] ?: false
         val odoW = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.ODOMETER_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_ODOMETER.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_ODOMETER.widthFraction
         }
         val odoH = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.ODOMETER_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_ODOMETER.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_ODOMETER.heightFraction
         }
         val odoX = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_POS_X_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
+            (prefs[Keys.ODOMETER_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_ODOMETER.posXFraction).coerceIn(0f, 1f)
         } else {
-            0.5f
+            CardLayoutSolver.DEFAULT_ODOMETER.posXFraction
         }
         val odoY = if (odoCustomized) {
-            (prefs[Keys.ODOMETER_POS_Y_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
+            (prefs[Keys.ODOMETER_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_ODOMETER.posYFraction).coerceIn(0f, 1f)
         } else {
-            0.0f
+            CardLayoutSolver.DEFAULT_ODOMETER.posYFraction
         }
 
         val notifCustomized = prefs[Keys.NOTIFICATIONS_LAYOUT_CUSTOMIZED] ?: false
         val notifW = if (notifCustomized) {
-            (prefs[Keys.NOTIFICATIONS_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.NOTIFICATIONS_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_NOTIFICATIONS.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_NOTIFICATIONS.widthFraction
         }
         val notifH = if (notifCustomized) {
-            (prefs[Keys.NOTIFICATIONS_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.NOTIFICATIONS_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_NOTIFICATIONS.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_NOTIFICATIONS.heightFraction
         }
         val notifX = if (notifCustomized) {
-            (prefs[Keys.NOTIFICATIONS_POS_X_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
+            (prefs[Keys.NOTIFICATIONS_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_NOTIFICATIONS.posXFraction).coerceIn(0f, 1f)
         } else {
-            0.0f
+            CardLayoutSolver.DEFAULT_NOTIFICATIONS.posXFraction
         }
         val notifY = if (notifCustomized) {
-            (prefs[Keys.NOTIFICATIONS_POS_Y_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
+            (prefs[Keys.NOTIFICATIONS_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_NOTIFICATIONS.posYFraction).coerceIn(0f, 1f)
         } else {
-            0.5f
-        }
-
-        val phoneBatCustomized = prefs[Keys.PHONE_BATTERY_LAYOUT_CUSTOMIZED] ?: false
-        val phoneBatW = if (phoneBatCustomized) {
-            (prefs[Keys.PHONE_BATTERY_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
-        } else {
-            0.31f
-        }
-        val phoneBatH = if (phoneBatCustomized) {
-            (prefs[Keys.PHONE_BATTERY_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
-        } else {
-            0.31f
-        }
-        val phoneBatX = if (phoneBatCustomized) {
-            (prefs[Keys.PHONE_BATTERY_POS_X_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
-        } else {
-            0.5f
-        }
-        val phoneBatY = if (phoneBatCustomized) {
-            (prefs[Keys.PHONE_BATTERY_POS_Y_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
-        } else {
-            0.5f
+            CardLayoutSolver.DEFAULT_NOTIFICATIONS.posYFraction
         }
 
         val eqCustomized = prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] ?: false
         val eqW = if (eqCustomized) {
-            (prefs[Keys.EQUALIZER_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.EQUALIZER_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_EQUALIZER.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_EQUALIZER.widthFraction
         }
         val eqH = if (eqCustomized) {
-            (prefs[Keys.EQUALIZER_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.EQUALIZER_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_EQUALIZER.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_EQUALIZER.heightFraction
         }
         val eqX = if (eqCustomized) {
-            (prefs[Keys.EQUALIZER_POS_X_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+            (prefs[Keys.EQUALIZER_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_EQUALIZER.posXFraction).coerceIn(0f, 1f)
         } else {
-            1.0f
+            CardLayoutSolver.DEFAULT_EQUALIZER.posXFraction
         }
         val eqY = if (eqCustomized) {
-            (prefs[Keys.EQUALIZER_POS_Y_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
+            (prefs[Keys.EQUALIZER_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_EQUALIZER.posYFraction).coerceIn(0f, 1f)
         } else {
-            0.5f
+            CardLayoutSolver.DEFAULT_EQUALIZER.posYFraction
         }
 
         val clockCustomized = prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] ?: false
         val clockW = if (clockCustomized) {
-            (prefs[Keys.CLOCK_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.CLOCK_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_CLOCK.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_CLOCK.widthFraction
         }
         val clockH = if (clockCustomized) {
-            (prefs[Keys.CLOCK_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.CLOCK_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_CLOCK.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_CLOCK.heightFraction
         }
         val clockX = if (clockCustomized) {
-            (prefs[Keys.CLOCK_POS_X_FRACTION] ?: 0.5f).coerceIn(0f, 1f)
+            (prefs[Keys.CLOCK_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_CLOCK.posXFraction).coerceIn(0f, 1f)
         } else {
-            0.5f
+            CardLayoutSolver.DEFAULT_CLOCK.posXFraction
         }
         val clockY = if (clockCustomized) {
-            (prefs[Keys.CLOCK_POS_Y_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+            (prefs[Keys.CLOCK_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_CLOCK.posYFraction).coerceIn(0f, 1f)
         } else {
-            1.0f
-        }
-
-        val weatherCustomized = prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] ?: false
-        val weatherW = if (weatherCustomized) {
-            (prefs[Keys.WEATHER_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
-        } else {
-            0.31f
-        }
-        val weatherH = if (weatherCustomized) {
-            (prefs[Keys.WEATHER_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
-        } else {
-            0.31f
-        }
-        val weatherX = if (weatherCustomized) {
-            (prefs[Keys.WEATHER_POS_X_FRACTION] ?: 0.0f).coerceIn(0f, 1f)
-        } else {
-            0.0f
-        }
-        val weatherY = if (weatherCustomized) {
-            (prefs[Keys.WEATHER_POS_Y_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
-        } else {
-            1.0f
+            CardLayoutSolver.DEFAULT_CLOCK.posYFraction
         }
 
         val photosCustomized = prefs[Keys.PHOTOS_LAYOUT_CUSTOMIZED] ?: false
         val photosW = if (photosCustomized) {
-            (prefs[Keys.PHOTOS_WIDTH_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.PHOTOS_WIDTH_FRACTION] ?: CardLayoutSolver.DEFAULT_PHOTOS.widthFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_PHOTOS.widthFraction
         }
         val photosH = if (photosCustomized) {
-            (prefs[Keys.PHOTOS_HEIGHT_FRACTION] ?: 0.31f).coerceIn(0.18f, 1.0f)
+            (prefs[Keys.PHOTOS_HEIGHT_FRACTION] ?: CardLayoutSolver.DEFAULT_PHOTOS.heightFraction).coerceIn(0.18f, 1.0f)
         } else {
-            0.31f
+            CardLayoutSolver.DEFAULT_PHOTOS.heightFraction
         }
         val photosX = if (photosCustomized) {
-            (prefs[Keys.PHOTOS_POS_X_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+            (prefs[Keys.PHOTOS_POS_X_FRACTION] ?: CardLayoutSolver.DEFAULT_PHOTOS.posXFraction).coerceIn(0f, 1f)
         } else {
-            1.0f
+            CardLayoutSolver.DEFAULT_PHOTOS.posXFraction
         }
         val photosY = if (photosCustomized) {
-            (prefs[Keys.PHOTOS_POS_Y_FRACTION] ?: 1.0f).coerceIn(0f, 1f)
+            (prefs[Keys.PHOTOS_POS_Y_FRACTION] ?: CardLayoutSolver.DEFAULT_PHOTOS.posYFraction).coerceIn(0f, 1f)
         } else {
-            1.0f
+            CardLayoutSolver.DEFAULT_PHOTOS.posYFraction
         }
 
         val totalMeters = (prefs[Keys.ODOMETER_TOTAL_METERS] ?: 0L).coerceAtLeast(0L)
@@ -428,13 +399,14 @@ class LauncherPreferences(private val context: Context) {
             pinsInitialized = prefs[Keys.PINS_INITIALIZED] ?: false,
             showPlayerCard = prefs[Keys.SHOW_PLAYER_CARD] ?: true,
             showMapsCard = prefs[Keys.SHOW_MAPS_CARD] ?: true,
+            showAndroidAutoCard = prefs[Keys.SHOW_ANDROID_AUTO_CARD] ?: true,
             showOdometerCard = prefs[Keys.SHOW_ODOMETER_CARD] ?: true,
             showNotificationsCard = prefs[Keys.SHOW_NOTIFICATIONS_CARD] ?: true,
-            showPhoneBatteryCard = prefs[Keys.SHOW_PHONE_BATTERY_CARD] ?: true,
             showEqualizerCard = prefs[Keys.SHOW_EQUALIZER_CARD] ?: true,
             showClockCard = prefs[Keys.SHOW_CLOCK_CARD] ?: true,
-            showWeatherCard = prefs[Keys.SHOW_WEATHER_CARD] ?: true,
             showPhotosCard = prefs[Keys.SHOW_PHOTOS_CARD] ?: true,
+            androidAutoPackage = prefs[Keys.ANDROID_AUTO_PACKAGE].orEmpty(),
+            androidAutoLaunchMode = AndroidAutoLaunchMode.fromKey(prefs[Keys.ANDROID_AUTO_LAUNCH_MODE]),
             odometerDisplayMode = OdometerDisplayMode.fromKey(prefs[Keys.ODOMETER_DISPLAY_MODE]),
             playerWidthFraction = playerW,
             playerHeightFraction = playerH,
@@ -444,6 +416,10 @@ class LauncherPreferences(private val context: Context) {
             mapsHeightFraction = mapsH,
             mapsPosXFraction = mapsX,
             mapsPosYFraction = mapsY,
+            androidAutoWidthFraction = aaW,
+            androidAutoHeightFraction = aaH,
+            androidAutoPosXFraction = aaX,
+            androidAutoPosYFraction = aaY,
             odometerWidthFraction = odoW,
             odometerHeightFraction = odoH,
             odometerPosXFraction = odoX,
@@ -452,18 +428,10 @@ class LauncherPreferences(private val context: Context) {
             notificationsHeightFraction = notifH,
             notificationsPosXFraction = notifX,
             notificationsPosYFraction = notifY,
-            phoneBatteryWidthFraction = phoneBatW,
-            phoneBatteryHeightFraction = phoneBatH,
-            phoneBatteryPosXFraction = phoneBatX,
-            phoneBatteryPosYFraction = phoneBatY,
             equalizerWidthFraction = eqW,
             equalizerHeightFraction = eqH,
             equalizerPosXFraction = eqX,
             equalizerPosYFraction = eqY,
-            weatherWidthFraction = weatherW,
-            weatherHeightFraction = weatherH,
-            weatherPosXFraction = weatherX,
-            weatherPosYFraction = weatherY,
             clockWidthFraction = clockW,
             clockHeightFraction = clockH,
             clockPosXFraction = clockX,
@@ -603,10 +571,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetPlayerCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.PLAYER_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.PLAYER_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.PLAYER_POS_X_FRACTION] = 0.0f
-            prefs[Keys.PLAYER_POS_Y_FRACTION] = 0.0f
+            prefs[Keys.PLAYER_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_PLAYER.widthFraction
+            prefs[Keys.PLAYER_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_PLAYER.heightFraction
+            prefs[Keys.PLAYER_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_PLAYER.posXFraction
+            prefs[Keys.PLAYER_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_PLAYER.posYFraction
         }
     }
 
@@ -628,10 +596,47 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetMapsCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.MAPS_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.MAPS_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.MAPS_POS_X_FRACTION] = 1.0f
-            prefs[Keys.MAPS_POS_Y_FRACTION] = 0.0f
+            prefs[Keys.MAPS_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_MAPS.widthFraction
+            prefs[Keys.MAPS_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_MAPS.heightFraction
+            prefs[Keys.MAPS_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_MAPS.posXFraction
+            prefs[Keys.MAPS_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_MAPS.posYFraction
+        }
+    }
+
+    suspend fun setAndroidAutoCardLayout(
+        widthFraction: Float,
+        heightFraction: Float,
+        posXFraction: Float,
+        posYFraction: Float
+    ) {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.ANDROID_AUTO_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.ANDROID_AUTO_WIDTH_FRACTION] = widthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.ANDROID_AUTO_HEIGHT_FRACTION] = heightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.ANDROID_AUTO_POS_X_FRACTION] = posXFraction.coerceIn(0f, 1f)
+            prefs[Keys.ANDROID_AUTO_POS_Y_FRACTION] = posYFraction.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun resetAndroidAutoCardLayout() {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.ANDROID_AUTO_LAYOUT_CUSTOMIZED] = false
+            prefs[Keys.ANDROID_AUTO_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_ANDROID_AUTO.widthFraction
+            prefs[Keys.ANDROID_AUTO_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_ANDROID_AUTO.heightFraction
+            prefs[Keys.ANDROID_AUTO_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_ANDROID_AUTO.posXFraction
+            prefs[Keys.ANDROID_AUTO_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_ANDROID_AUTO.posYFraction
+        }
+    }
+
+    suspend fun setAndroidAutoPackage(packageName: String) {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.ANDROID_AUTO_PACKAGE] = packageName.trim()
+        }
+    }
+
+    suspend fun setAndroidAutoLaunchMode(mode: AndroidAutoLaunchMode) {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.ANDROID_AUTO_LAUNCH_MODE] = mode.key
         }
     }
 
@@ -653,10 +658,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetOdometerCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.ODOMETER_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.ODOMETER_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.ODOMETER_POS_X_FRACTION] = 0.5f
-            prefs[Keys.ODOMETER_POS_Y_FRACTION] = 0.0f
+            prefs[Keys.ODOMETER_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_ODOMETER.widthFraction
+            prefs[Keys.ODOMETER_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_ODOMETER.heightFraction
+            prefs[Keys.ODOMETER_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_ODOMETER.posXFraction
+            prefs[Keys.ODOMETER_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_ODOMETER.posYFraction
         }
     }
 
@@ -678,35 +683,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetNotificationsCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.NOTIFICATIONS_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.NOTIFICATIONS_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.NOTIFICATIONS_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.NOTIFICATIONS_POS_X_FRACTION] = 0.0f
-            prefs[Keys.NOTIFICATIONS_POS_Y_FRACTION] = 0.5f
-        }
-    }
-
-    suspend fun setPhoneBatteryCardLayout(
-        widthFraction: Float,
-        heightFraction: Float,
-        posXFraction: Float,
-        posYFraction: Float
-    ) {
-        context.veloDataStore.edit { prefs ->
-            prefs[Keys.PHONE_BATTERY_LAYOUT_CUSTOMIZED] = true
-            prefs[Keys.PHONE_BATTERY_WIDTH_FRACTION] = widthFraction.coerceIn(0.18f, 1.0f)
-            prefs[Keys.PHONE_BATTERY_HEIGHT_FRACTION] = heightFraction.coerceIn(0.18f, 1.0f)
-            prefs[Keys.PHONE_BATTERY_POS_X_FRACTION] = posXFraction.coerceIn(0f, 1f)
-            prefs[Keys.PHONE_BATTERY_POS_Y_FRACTION] = posYFraction.coerceIn(0f, 1f)
-        }
-    }
-
-    suspend fun resetPhoneBatteryCardLayout() {
-        context.veloDataStore.edit { prefs ->
-            prefs[Keys.PHONE_BATTERY_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.PHONE_BATTERY_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.PHONE_BATTERY_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.PHONE_BATTERY_POS_X_FRACTION] = 0.5f
-            prefs[Keys.PHONE_BATTERY_POS_Y_FRACTION] = 0.5f
+            prefs[Keys.NOTIFICATIONS_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_NOTIFICATIONS.widthFraction
+            prefs[Keys.NOTIFICATIONS_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_NOTIFICATIONS.heightFraction
+            prefs[Keys.NOTIFICATIONS_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_NOTIFICATIONS.posXFraction
+            prefs[Keys.NOTIFICATIONS_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_NOTIFICATIONS.posYFraction
         }
     }
 
@@ -728,10 +708,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetEqualizerCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.EQUALIZER_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.EQUALIZER_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.EQUALIZER_POS_X_FRACTION] = 1.0f
-            prefs[Keys.EQUALIZER_POS_Y_FRACTION] = 0.5f
+            prefs[Keys.EQUALIZER_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_EQUALIZER.widthFraction
+            prefs[Keys.EQUALIZER_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_EQUALIZER.heightFraction
+            prefs[Keys.EQUALIZER_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_EQUALIZER.posXFraction
+            prefs[Keys.EQUALIZER_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_EQUALIZER.posYFraction
         }
     }
 
@@ -753,35 +733,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetClockCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.CLOCK_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.CLOCK_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.CLOCK_POS_X_FRACTION] = 0.5f
-            prefs[Keys.CLOCK_POS_Y_FRACTION] = 1.0f
-        }
-    }
-
-    suspend fun setWeatherCardLayout(
-        widthFraction: Float,
-        heightFraction: Float,
-        posXFraction: Float,
-        posYFraction: Float
-    ) {
-        context.veloDataStore.edit { prefs ->
-            prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] = true
-            prefs[Keys.WEATHER_WIDTH_FRACTION] = widthFraction.coerceIn(0.18f, 1.0f)
-            prefs[Keys.WEATHER_HEIGHT_FRACTION] = heightFraction.coerceIn(0.18f, 1.0f)
-            prefs[Keys.WEATHER_POS_X_FRACTION] = posXFraction.coerceIn(0f, 1f)
-            prefs[Keys.WEATHER_POS_Y_FRACTION] = posYFraction.coerceIn(0f, 1f)
-        }
-    }
-
-    suspend fun resetWeatherCardLayout() {
-        context.veloDataStore.edit { prefs ->
-            prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.WEATHER_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.WEATHER_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.WEATHER_POS_X_FRACTION] = 0.0f
-            prefs[Keys.WEATHER_POS_Y_FRACTION] = 1.0f
+            prefs[Keys.CLOCK_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_CLOCK.widthFraction
+            prefs[Keys.CLOCK_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_CLOCK.heightFraction
+            prefs[Keys.CLOCK_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_CLOCK.posXFraction
+            prefs[Keys.CLOCK_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_CLOCK.posYFraction
         }
     }
 
@@ -803,10 +758,10 @@ class LauncherPreferences(private val context: Context) {
     suspend fun resetPhotosCardLayout() {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.PHOTOS_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.PHOTOS_WIDTH_FRACTION] = 0.31f
-            prefs[Keys.PHOTOS_HEIGHT_FRACTION] = 0.31f
-            prefs[Keys.PHOTOS_POS_X_FRACTION] = 1.0f
-            prefs[Keys.PHOTOS_POS_Y_FRACTION] = 1.0f
+            prefs[Keys.PHOTOS_WIDTH_FRACTION] = CardLayoutSolver.DEFAULT_PHOTOS.widthFraction
+            prefs[Keys.PHOTOS_HEIGHT_FRACTION] = CardLayoutSolver.DEFAULT_PHOTOS.heightFraction
+            prefs[Keys.PHOTOS_POS_X_FRACTION] = CardLayoutSolver.DEFAULT_PHOTOS.posXFraction
+            prefs[Keys.PHOTOS_POS_Y_FRACTION] = CardLayoutSolver.DEFAULT_PHOTOS.posYFraction
         }
     }
 
@@ -847,12 +802,11 @@ class LauncherPreferences(private val context: Context) {
             when (card) {
                 DashboardCard.PLAYER -> prefs[Keys.SHOW_PLAYER_CARD] = visible
                 DashboardCard.MAPS -> prefs[Keys.SHOW_MAPS_CARD] = visible
+                DashboardCard.ANDROID_AUTO -> prefs[Keys.SHOW_ANDROID_AUTO_CARD] = visible
                 DashboardCard.ODOMETER -> prefs[Keys.SHOW_ODOMETER_CARD] = visible
                 DashboardCard.NOTIFICATIONS -> prefs[Keys.SHOW_NOTIFICATIONS_CARD] = visible
-                DashboardCard.PHONE_BATTERY -> prefs[Keys.SHOW_PHONE_BATTERY_CARD] = visible
                 DashboardCard.EQUALIZER -> prefs[Keys.SHOW_EQUALIZER_CARD] = visible
                 DashboardCard.CLOCK -> prefs[Keys.SHOW_CLOCK_CARD] = visible
-                DashboardCard.WEATHER -> prefs[Keys.SHOW_WEATHER_CARD] = visible
                 DashboardCard.PHOTOS -> prefs[Keys.SHOW_PHOTOS_CARD] = visible
             }
         }
@@ -868,21 +822,19 @@ class LauncherPreferences(private val context: Context) {
         context.veloDataStore.edit { prefs ->
             prefs[Keys.SHOW_PLAYER_CARD] = true
             prefs[Keys.SHOW_MAPS_CARD] = true
+            prefs[Keys.SHOW_ANDROID_AUTO_CARD] = true
             prefs[Keys.SHOW_ODOMETER_CARD] = true
             prefs[Keys.SHOW_NOTIFICATIONS_CARD] = true
-            prefs[Keys.SHOW_PHONE_BATTERY_CARD] = true
             prefs[Keys.SHOW_EQUALIZER_CARD] = true
             prefs[Keys.SHOW_CLOCK_CARD] = true
-            prefs[Keys.SHOW_WEATHER_CARD] = true
             prefs[Keys.SHOW_PHOTOS_CARD] = true
             prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] = false
+            prefs[Keys.ANDROID_AUTO_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.NOTIFICATIONS_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.PHONE_BATTERY_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] = false
-            prefs[Keys.WEATHER_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.PHOTOS_LAYOUT_CUSTOMIZED] = false
             prefs[Keys.CARD_OPACITY] = LauncherSettingsState.DEFAULT_CARD_OPACITY
         }

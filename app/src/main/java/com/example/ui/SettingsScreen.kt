@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -31,8 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MusicNote
@@ -41,7 +40,6 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Opacity
@@ -135,7 +133,6 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Row(
@@ -631,17 +628,6 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.WbSunny,
-                        title = stringResource(R.string.settings_card_weather_title),
-                        subtitle = stringResource(R.string.settings_card_weather_desc),
-                        checked = uiState.settings.showWeatherCard,
-                        testTag = "switch_card_weather",
-                        onCheckedChange = { onSetCardVisible(DashboardCard.WEATHER, it) }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                    SettingsSwitchRow(
                         icon = Icons.Outlined.PhotoLibrary,
                         title = stringResource(R.string.settings_card_photos_title),
                         subtitle = stringResource(R.string.settings_card_photos_desc),
@@ -664,12 +650,12 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.BatteryChargingFull,
-                        title = stringResource(R.string.settings_card_phone_battery_title),
-                        subtitle = stringResource(R.string.settings_card_phone_battery_desc),
-                        checked = uiState.settings.showPhoneBatteryCard,
-                        testTag = "switch_card_phone_battery",
-                        onCheckedChange = { onSetCardVisible(DashboardCard.PHONE_BATTERY, it) }
+                        icon = Icons.Outlined.DirectionsCar,
+                        title = stringResource(R.string.settings_card_android_auto_title),
+                        subtitle = stringResource(R.string.settings_card_android_auto_desc),
+                        checked = uiState.settings.showAndroidAutoCard,
+                        testTag = "switch_card_android_auto",
+                        onCheckedChange = { onSetCardVisible(DashboardCard.ANDROID_AUTO, it) }
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)

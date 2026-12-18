@@ -5,12 +5,11 @@ import kotlin.math.abs
 enum class DashboardCard {
     PLAYER,
     MAPS,
+    ANDROID_AUTO,
     ODOMETER,
     NOTIFICATIONS,
-    PHONE_BATTERY,
     EQUALIZER,
     CLOCK,
-    WEATHER,
     PHOTOS
 }
 
@@ -37,26 +36,24 @@ object CardLayoutSolver {
 
     private const val EPS = 0.5f
 
-    val DEFAULT_PLAYER = NormalizedCardLayout(0.31f, 0.31f, 0.0f, 0.0f)
-    val DEFAULT_ODOMETER = NormalizedCardLayout(0.31f, 0.31f, 0.5f, 0.0f)
-    val DEFAULT_MAPS = NormalizedCardLayout(0.31f, 0.31f, 1.0f, 0.0f)
-    val DEFAULT_NOTIFICATIONS = NormalizedCardLayout(0.31f, 0.31f, 0.0f, 0.5f)
-    val DEFAULT_PHONE_BATTERY = NormalizedCardLayout(0.31f, 0.31f, 0.5f, 0.5f)
-    val DEFAULT_EQUALIZER = NormalizedCardLayout(0.31f, 0.31f, 1.0f, 0.5f)
-    val DEFAULT_WEATHER = NormalizedCardLayout(0.31f, 0.31f, 0.0f, 1.0f)
-    val DEFAULT_CLOCK = NormalizedCardLayout(0.31f, 0.31f, 0.5f, 1.0f)
-    val DEFAULT_PHOTOS = NormalizedCardLayout(0.31f, 0.31f, 1.0f, 1.0f)
+    val DEFAULT_PLAYER = NormalizedCardLayout(0.235f, 0.475f, 0.0f, 0.0f)
+    val DEFAULT_ODOMETER = NormalizedCardLayout(0.235f, 0.475f, 1f / 3f, 0.0f)
+    val DEFAULT_MAPS = NormalizedCardLayout(0.235f, 0.475f, 2f / 3f, 0.0f)
+    val DEFAULT_ANDROID_AUTO = NormalizedCardLayout(0.235f, 0.475f, 1.0f, 0.0f)
+    val DEFAULT_NOTIFICATIONS = NormalizedCardLayout(0.235f, 0.475f, 0.0f, 1.0f)
+    val DEFAULT_EQUALIZER = NormalizedCardLayout(0.235f, 0.475f, 1f / 3f, 1.0f)
+    val DEFAULT_PHOTOS = NormalizedCardLayout(0.235f, 0.475f, 2f / 3f, 1.0f)
+    val DEFAULT_CLOCK = NormalizedCardLayout(0.235f, 0.475f, 1.0f, 1.0f)
 
     val DEFAULT_LAYOUTS: Map<DashboardCard, NormalizedCardLayout> = mapOf(
         DashboardCard.PLAYER to DEFAULT_PLAYER,
         DashboardCard.ODOMETER to DEFAULT_ODOMETER,
         DashboardCard.MAPS to DEFAULT_MAPS,
+        DashboardCard.ANDROID_AUTO to DEFAULT_ANDROID_AUTO,
         DashboardCard.NOTIFICATIONS to DEFAULT_NOTIFICATIONS,
-        DashboardCard.PHONE_BATTERY to DEFAULT_PHONE_BATTERY,
         DashboardCard.EQUALIZER to DEFAULT_EQUALIZER,
-        DashboardCard.WEATHER to DEFAULT_WEATHER,
-        DashboardCard.CLOCK to DEFAULT_CLOCK,
-        DashboardCard.PHOTOS to DEFAULT_PHOTOS
+        DashboardCard.PHOTOS to DEFAULT_PHOTOS,
+        DashboardCard.CLOCK to DEFAULT_CLOCK
     )
 
     fun toBoundsPx(

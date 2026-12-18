@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Context
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
+import com.example.launcher.AndroidAutoLaunchMode
 import com.example.launcher.AppEntry
 import com.example.launcher.CarEqualizerRepository
 import com.example.launcher.ChatAppType
@@ -142,14 +143,15 @@ class ExampleRobolectricTest {
     val player = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PLAYER, availW, availH, minW, minH)
     val odo = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ODOMETER, availW, availH, minW, minH)
     val maps = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_MAPS, availW, availH, minW, minH)
+    val androidAuto = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_ANDROID_AUTO, availW, availH, minW, minH)
     val notifications = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_NOTIFICATIONS, availW, availH, minW, minH)
-    val phoneBattery = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHONE_BATTERY, availW, availH, minW, minH)
     val eq = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_EQUALIZER, availW, availH, minW, minH)
+    val photos = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_PHOTOS, availW, availH, minW, minH)
     val clock = CardLayoutSolver.toBoundsPx(CardLayoutSolver.DEFAULT_CLOCK, availW, availH, minW, minH)
 
     val movedRight = CardLayoutSolver.moveWithoutOverlap(
       moving = player,
-      others = listOf(odo, maps, notifications, phoneBattery, eq, clock),
+      others = listOf(odo, maps, androidAuto, notifications, eq, photos, clock),
       dragDx = 200f,
       dragDy = 0f,
       availW = availW,
@@ -158,13 +160,14 @@ class ExampleRobolectricTest {
     )
     assertFalse(CardLayoutSolver.overlaps(movedRight, maps, gap))
     assertFalse(CardLayoutSolver.overlaps(movedRight, odo, gap))
+    assertFalse(CardLayoutSolver.overlaps(movedRight, androidAuto, gap))
     assertFalse(CardLayoutSolver.overlaps(movedRight, notifications, gap))
     assertTrue(movedRight.right <= odo.left - gap + 0.5f)
 
-    // Resize Maps down into Equalizer (below Maps in 3x3 grid): must clamp with gap
+    // Resize Maps down into Photos (below Maps in 4x2 grid): must clamp with gap and not overlap Android Auto on right
     val resizedMaps = CardLayoutSolver.resizeWithoutOverlap(
       resizing = maps,
-      others = listOf(player, odo, notifications, phoneBattery, eq, clock),
+      others = listOf(player, odo, androidAuto, notifications, eq, photos, clock),
       dragDx = 0f,
       dragDy = 250f,
       availW = availW,
@@ -173,7 +176,8 @@ class ExampleRobolectricTest {
       minH = minH,
       minGapPx = gap
     )
-    assertFalse(CardLayoutSolver.overlaps(resizedMaps, eq, gap))
+    assertFalse(CardLayoutSolver.overlaps(resizedMaps, photos, gap))
+    assertFalse(CardLayoutSolver.overlaps(resizedMaps, androidAuto, gap))
     assertFalse(CardLayoutSolver.overlaps(resizedMaps, clock, gap))
     assertFalse(CardLayoutSolver.overlaps(resizedMaps, player, gap))
 
@@ -240,18 +244,18 @@ class ExampleRobolectricTest {
     val customSettings = LauncherSettingsState(
       showPlayerCard = true,
       showMapsCard = false,
+      showAndroidAutoCard = false,
       showOdometerCard = true,
       showNotificationsCard = false,
-      showPhoneBatteryCard = false,
       showEqualizerCard = false,
       showClockCard = false,
-      showWeatherCard = false,
       showPhotosCard = false
     )
     assertEquals(listOf(DashboardCard.PLAYER, DashboardCard.ODOMETER), customSettings.visibleCards())
     assertFalse(customSettings.isCardVisible(DashboardCard.MAPS))
-    assertFalse(customSettings.isCardVisible(DashboardCard.WEATHER))
-    assertFalse(customSettings.isCardVisible(DashboardCard.PHONE_BATTERY))
+    assertFalse(customSettings.isCardVisible(DashboardCard.ANDROID_AUTO))
+    assertFalse(customSettings.isCardVisible(DashboardCard.CLOCK))
+    assertFalse(customSettings.isCardVisible(DashboardCard.PHOTOS))
 
     val subsetResolved = CardLayoutSolver.resolveAllNonOverlapping(
       layouts = CardLayoutSolver.DEFAULT_LAYOUTS,
@@ -358,7 +362,10 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefsBeforePowerOff = LauncherPreferences(context)
     prefsBeforePowerOff.setPlayerCardLayout(0.42f, 0.55f, 0.12f, 0.28f)
-    prefsBeforePowerOff.setPhoneBatteryCardLayout(0.28f, 0.34f, 0.85f, 0.15f)
+    prefsBeforePowerOff.setMapsCardLayout(0.28f, 0.34f, 0.85f, 0.15f)
+    prefsBeforePowerOff.setAndroidAutoCardLayout(0.30f, 0.35f, 0.72f, 0.10f)
+    prefsBeforePowerOff.setAndroidAutoPackage("com.zjinnova.zlink")
+    prefsBeforePowerOff.setAndroidAutoLaunchMode(AndroidAutoLaunchMode.SPLIT_SCREEN)
 
     // New LauncherPreferences instance simulating cold start / reboot
     val prefsAfterReboot = LauncherPreferences(context)
@@ -367,9 +374,15 @@ class ExampleRobolectricTest {
     assertEquals(0.55f, restored.playerHeightFraction, 0.001f)
     assertEquals(0.12f, restored.playerPosXFraction, 0.001f)
     assertEquals(0.28f, restored.playerPosYFraction, 0.001f)
-    assertEquals(0.28f, restored.phoneBatteryWidthFraction, 0.001f)
-    assertEquals(0.34f, restored.phoneBatteryHeightFraction, 0.001f)
-    assertEquals(0.85f, restored.phoneBatteryPosXFraction, 0.001f)
-    assertEquals(0.15f, restored.phoneBatteryPosYFraction, 0.001f)
+    assertEquals(0.28f, restored.mapsWidthFraction, 0.001f)
+    assertEquals(0.34f, restored.mapsHeightFraction, 0.001f)
+    assertEquals(0.85f, restored.mapsPosXFraction, 0.001f)
+    assertEquals(0.15f, restored.mapsPosYFraction, 0.001f)
+    assertEquals(0.30f, restored.androidAutoWidthFraction, 0.001f)
+    assertEquals(0.35f, restored.androidAutoHeightFraction, 0.001f)
+    assertEquals(0.72f, restored.androidAutoPosXFraction, 0.001f)
+    assertEquals(0.10f, restored.androidAutoPosYFraction, 0.001f)
+    assertEquals("com.zjinnova.zlink", restored.androidAutoPackage)
+    assertEquals(AndroidAutoLaunchMode.SPLIT_SCREEN, restored.androidAutoLaunchMode)
   }
 }

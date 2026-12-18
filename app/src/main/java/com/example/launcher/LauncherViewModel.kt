@@ -64,6 +64,7 @@ data class LauncherUiState(
     val weather: WeatherData = WeatherData(),
     val photos: PhotoGalleryUiState = PhotoGalleryUiState(),
     val phoneBattery: RemoteBatterySnapshot? = null,
+    val androidAuto: AndroidAutoUiState = AndroidAutoUiState(),
     val chatNotifications: List<CarChatNotification> = emptyList(),
     val activeChatBanner: CarChatNotification? = null,
     val hasLocalNotificationAccess: Boolean = false,
@@ -439,6 +440,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val sections = filtered.map { it.sectionLetter }.distinct()
                 val formattedClock = formatClock(telemetry.nowMillis, settings.use24HourClock)
                 val formattedDate = formatDate(telemetry.nowMillis)
+                val (detectedReceivers, activeReceiver) = AndroidAutoRepository.resolveReceivers(
+                    installedApps = installed,
+                    preferredPackage = settings.androidAutoPackage
+                )
+                val androidAutoUi = AndroidAutoUiState(
+                    preferredPackage = settings.androidAutoPackage,
+                    launchMode = settings.androidAutoLaunchMode,
+                    detectedReceivers = detectedReceivers,
+                    activeReceiver = activeReceiver
+                )
 
                 LauncherUiState(
                     isLoading = loading,
@@ -470,6 +481,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     weather = secondary.weather,
                     photos = tertiary.photos,
                     phoneBattery = remoteBattery,
+                    androidAuto = androidAutoUi,
                     chatNotifications = tertiary.chats,
                     activeChatBanner = tertiary.banner,
                     hasLocalNotificationAccess = mediaRepository.isNotificationAccessEnabled(),
@@ -1212,23 +1224,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun saveWeatherCardLayout(
-        widthFraction: Float,
-        heightFraction: Float,
-        posXFraction: Float,
-        posYFraction: Float
-    ) {
-        viewModelScope.launch(NonCancellable) {
-            preferences.setWeatherCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
-        }
-    }
-
-    fun resetWeatherCardLayout() {
-        viewModelScope.launch(NonCancellable) {
-            preferences.resetWeatherCardLayout()
-        }
-    }
-
     fun addPhotosFromPicker(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
@@ -1327,20 +1322,56 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun savePhoneBatteryCardLayout(
+    fun launchAndroidAuto(targetPackageOverride: String? = null): Boolean {
+        val state = _uiState.value
+        val targetPkg = targetPackageOverride?.trim().orEmpty().ifEmpty {
+            state.androidAuto.activeReceiver?.packageName.orEmpty()
+        }
+        if (targetPkg.isEmpty()) {
+            statusMessageFlow.value = "Android Auto"
+            return false
+        }
+        val launched = AndroidAutoRepository.launchReceiver(
+            context = appContext,
+            installedApps = installedAppsFlow.value,
+            targetPackage = targetPkg,
+            launchMode = state.androidAuto.launchMode
+        )
+        if (!launched) {
+            val label = state.androidAuto.detectedReceivers.firstOrNull { it.packageName == targetPkg }?.label
+                ?: installedAppsFlow.value.firstOrNull { it.packageName == targetPkg }?.label
+                ?: "Android Auto"
+            statusMessageFlow.value = label
+        }
+        return launched
+    }
+
+    fun setAndroidAutoPackage(packageName: String) {
+        viewModelScope.launch(NonCancellable) {
+            preferences.setAndroidAutoPackage(packageName)
+        }
+    }
+
+    fun setAndroidAutoLaunchMode(mode: AndroidAutoLaunchMode) {
+        viewModelScope.launch(NonCancellable) {
+            preferences.setAndroidAutoLaunchMode(mode)
+        }
+    }
+
+    fun saveAndroidAutoCardLayout(
         widthFraction: Float,
         heightFraction: Float,
         posXFraction: Float,
         posYFraction: Float
     ) {
         viewModelScope.launch(NonCancellable) {
-            preferences.setPhoneBatteryCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
+            preferences.setAndroidAutoCardLayout(widthFraction, heightFraction, posXFraction, posYFraction)
         }
     }
 
-    fun resetPhoneBatteryCardLayout() {
+    fun resetAndroidAutoCardLayout() {
         viewModelScope.launch(NonCancellable) {
-            preferences.resetPhoneBatteryCardLayout()
+            preferences.resetAndroidAutoCardLayout()
         }
     }
 
