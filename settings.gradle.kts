@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Velo"
 
 include(":app")
+include(":companion")
