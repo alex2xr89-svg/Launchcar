@@ -393,4 +393,8 @@
     <string name="voice_ai_tts_pack_missing">Instala datos de voz en español para respuestas sin conexión</string>
     <string name="voice_ai_tts_pack_button">Instalar voz</string>
     <string name="notifications_refresh_cd">Actualizar notificaciones</string>
+    <string name="settings_eq_enabled_title">Activar ecualizador</string>
+    <string name="settings_eq_enabled_desc">Aplica preajustes, refuerzo de graves y bandas de frecuencia al audio</string>
+    <string name="settings_eq_reset_flat">Restablecer plano</string>
+    <string name="settings_notif_refresh">Actualizar</string>
 </resources>

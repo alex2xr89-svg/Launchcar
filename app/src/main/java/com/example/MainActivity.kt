@@ -561,7 +561,15 @@ private fun VeloLauncherRoot(
                     onCheckSpanishPacks = viewModel::checkSpanishVoicePacks,
                     onDownloadSpanishStt = viewModel::downloadSpanishSttPack,
                     onInstallSpanishTts = viewModel::installSpanishTtsPack,
-                    onOpenVoiceSettings = viewModel::openVoiceInputSettings
+                    onOpenVoiceSettings = viewModel::openVoiceInputSettings,
+                    onToggleEqualizerEnabled = viewModel::toggleEqualizerEnabled,
+                    onSelectEqualizerPreset = viewModel::selectEqualizerPreset,
+                    onEqualizerBandChange = viewModel::setEqualizerBandLevel,
+                    onEqualizerBassBoostChange = viewModel::setEqualizerBassBoost,
+                    onResetEqualizerFlat = viewModel::resetEqualizerFlat,
+                    onRefreshNotifications = viewModel::refreshNotificationsNow,
+                    onClearChatNotifications = viewModel::clearChatNotifications,
+                    onOpenChatApp = viewModel::openChatApp
                 )
             }
 

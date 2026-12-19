@@ -39,8 +39,8 @@ data class LauncherSettingsState(
     val showMapsCard: Boolean = true,
     val showAndroidAutoCard: Boolean = true,
     val showOdometerCard: Boolean = true,
-    val showNotificationsCard: Boolean = true,
-    val showEqualizerCard: Boolean = true,
+    val showNotificationsCard: Boolean = false,
+    val showEqualizerCard: Boolean = false,
     val showClockCard: Boolean = true,
     val showPhotosCard: Boolean = true,
     val androidAutoPackage: String = "",
@@ -420,8 +420,8 @@ class LauncherPreferences(private val context: Context) {
             showMapsCard = prefs[Keys.SHOW_MAPS_CARD] ?: true,
             showAndroidAutoCard = prefs[Keys.SHOW_ANDROID_AUTO_CARD] ?: true,
             showOdometerCard = prefs[Keys.SHOW_ODOMETER_CARD] ?: true,
-            showNotificationsCard = prefs[Keys.SHOW_NOTIFICATIONS_CARD] ?: true,
-            showEqualizerCard = prefs[Keys.SHOW_EQUALIZER_CARD] ?: true,
+            showNotificationsCard = false,
+            showEqualizerCard = false,
             showClockCard = prefs[Keys.SHOW_CLOCK_CARD] ?: true,
             showPhotosCard = prefs[Keys.SHOW_PHOTOS_CARD] ?: true,
             androidAutoPackage = prefs[Keys.ANDROID_AUTO_PACKAGE].orEmpty(),
@@ -865,8 +865,8 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SHOW_MAPS_CARD] = true
             prefs[Keys.SHOW_ANDROID_AUTO_CARD] = true
             prefs[Keys.SHOW_ODOMETER_CARD] = true
-            prefs[Keys.SHOW_NOTIFICATIONS_CARD] = true
-            prefs[Keys.SHOW_EQUALIZER_CARD] = true
+            prefs[Keys.SHOW_NOTIFICATIONS_CARD] = false
+            prefs[Keys.SHOW_EQUALIZER_CARD] = false
             prefs[Keys.SHOW_CLOCK_CARD] = true
             prefs[Keys.SHOW_PHOTOS_CARD] = true
             prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] = false

@@ -100,7 +100,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.launcher.AppEntry
+import com.example.launcher.CarEqualizerRepository
+import com.example.launcher.ChatAppType
 import com.example.launcher.CompanionDeviceRole
+import com.example.launcher.EqualizerPreset
 import com.example.launcher.GpsSourceMode
 import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LauncherUiState
@@ -155,6 +158,14 @@ fun SettingsScreen(
     onDownloadSpanishStt: () -> Unit = {},
     onInstallSpanishTts: () -> Unit = {},
     onOpenVoiceSettings: () -> Unit = {},
+    onToggleEqualizerEnabled: () -> Unit = {},
+    onSelectEqualizerPreset: (EqualizerPreset) -> Unit = {},
+    onEqualizerBandChange: (Int, Int, Boolean) -> Unit = { _, _, _ -> },
+    onEqualizerBassBoostChange: (Int, Boolean) -> Unit = { _, _ -> },
+    onResetEqualizerFlat: () -> Unit = {},
+    onRefreshNotifications: () -> Unit = {},
+    onClearChatNotifications: () -> Unit = {},
+    onOpenChatApp: (ChatAppType) -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -1017,17 +1028,6 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     SettingsSwitchRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = stringResource(R.string.settings_card_equalizer_title),
-                        subtitle = stringResource(R.string.settings_card_equalizer_desc),
-                        checked = uiState.settings.showEqualizerCard,
-                        testTag = "switch_card_equalizer",
-                        onCheckedChange = { onSetCardVisible(DashboardCard.EQUALIZER, it) }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                    SettingsSwitchRow(
                         icon = androidx.compose.material.icons.Icons.Outlined.AccessTime,
                         title = stringResource(R.string.settings_card_clock_title),
                         subtitle = stringResource(R.string.settings_card_clock_desc),
@@ -1045,17 +1045,6 @@ fun SettingsScreen(
                         checked = uiState.settings.showPhotosCard,
                         testTag = "switch_card_photos",
                         onCheckedChange = { onSetCardVisible(DashboardCard.PHOTOS, it) }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                    SettingsSwitchRow(
-                        icon = Icons.Outlined.NotificationsActive,
-                        title = stringResource(R.string.settings_card_notifications_title),
-                        subtitle = stringResource(R.string.settings_card_notifications_desc),
-                        checked = uiState.settings.showNotificationsCard,
-                        testTag = "switch_card_notifications",
-                        onCheckedChange = { onSetCardVisible(DashboardCard.NOTIFICATIONS, it) }
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1099,6 +1088,334 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+
+                // Dedicated Equalizer section (moved out of dashboard cards into Settings)
+                SettingsSection(title = stringResource(R.string.settings_card_equalizer_title)) {
+                    val eq = uiState.equalizer
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = stringResource(R.string.settings_eq_enabled_title),
+                        subtitle = stringResource(R.string.settings_eq_enabled_desc),
+                        checked = eq.isEnabled,
+                        testTag = "settings_eq_enabled_switch",
+                        onCheckedChange = { onToggleEqualizerEnabled() }
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SimpleFlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
+                        ) {
+                            EqualizerPreset.SELECTABLE_PRESETS.forEach { preset ->
+                                val selected = eq.presetId == preset.id
+                                val labelRes = when (preset) {
+                                    EqualizerPreset.FLAT -> R.string.eq_preset_flat
+                                    EqualizerPreset.BASS -> R.string.eq_preset_bass
+                                    EqualizerPreset.VOCAL -> R.string.eq_preset_vocal
+                                    EqualizerPreset.ROCK -> R.string.eq_preset_rock
+                                    EqualizerPreset.POP -> R.string.eq_preset_pop
+                                    EqualizerPreset.JAZZ -> R.string.eq_preset_jazz
+                                    EqualizerPreset.ELECTRONIC -> R.string.eq_preset_electronic
+                                    EqualizerPreset.CUSTOM -> R.string.eq_preset_custom
+                                }
+                                Surface(
+                                    onClick = { onSelectEqualizerPreset(preset) },
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_eq_preset_${preset.id}")
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        var bassDraft by remember(eq.bassBoostPercent) {
+                            mutableFloatStateOf(eq.bassBoostPercent.toFloat())
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.eq_bass_boost_label),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${bassDraft.roundToInt()}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = bassDraft,
+                            onValueChange = {
+                                bassDraft = it
+                                onEqualizerBassBoostChange(it.roundToInt(), false)
+                            },
+                            onValueChangeFinished = {
+                                onEqualizerBassBoostChange(bassDraft.roundToInt(), true)
+                            },
+                            enabled = eq.isEnabled,
+                            valueRange = 0f..100f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_eq_bass_slider")
+                        )
+
+                        eq.bandCenterFreqsHz.forEachIndexed { index, hz ->
+                            val currentMb = eq.bandLevelsMb.getOrElse(index) { 0 }
+                            var bandDraft by remember(index, currentMb) {
+                                mutableFloatStateOf(currentMb.toFloat())
+                            }
+                            val dbValue = bandDraft / 100f
+                            val dbText = if (dbValue > 0f) {
+                                String.format(Locale.getDefault(), "+%.1f dB", dbValue)
+                            } else {
+                                String.format(Locale.getDefault(), "%.1f dB", dbValue)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = CarEqualizerRepository.formatFrequencyLabel(hz),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(54.dp)
+                                )
+                                Slider(
+                                    value = bandDraft,
+                                    onValueChange = {
+                                        bandDraft = it
+                                        onEqualizerBandChange(index, it.roundToInt(), false)
+                                    },
+                                    onValueChangeFinished = {
+                                        onEqualizerBandChange(index, bandDraft.roundToInt(), true)
+                                    },
+                                    enabled = eq.isEnabled,
+                                    valueRange = eq.minLevelMb.toFloat()..eq.maxLevelMb.toFloat(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_eq_band_slider_$index")
+                                )
+                                Text(
+                                    text = dbText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(58.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            OutlinedButton(
+                                onClick = onResetEqualizerFlat,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_eq_reset_flat_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = stringResource(R.string.settings_eq_reset_flat))
+                            }
+                        }
+                    }
+                }
+
+                // Dedicated Notifications section (moved out of dashboard cards into Settings)
+                SettingsSection(title = stringResource(R.string.notifications_card_title)) {
+                    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (uiState.hasLocalNotificationAccess) {
+                                        stringResource(R.string.notifications_count_format, uiState.chatNotifications.size)
+                                    } else {
+                                        stringResource(R.string.notifications_grant_title)
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.notifications_grant_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        SimpleFlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
+                        ) {
+                            FilledTonalButton(
+                                onClick = onOpenNotificationAccess,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_notif_access_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (uiState.hasLocalNotificationAccess) "Activo"
+                                    else stringResource(R.string.notifications_grant_button)
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = onRefreshNotifications,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_notif_refresh_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = stringResource(R.string.settings_notif_refresh))
+                            }
+
+                            if (uiState.chatNotifications.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = onClearChatNotifications,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_notif_clear_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = stringResource(R.string.chat_clear_all))
+                                }
+                            }
+                        }
+
+                        if (uiState.chatNotifications.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.notifications_empty_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                uiState.chatNotifications.take(8).forEach { item ->
+                                    val badgeColor = chatAppBadgeColor(item.app)
+                                    Surface(
+                                        onClick = { onOpenChatApp(item.app) },
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("settings_notif_item_${item.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(top = 5.dp)
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(badgeColor)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${item.app.displayName} · ${item.sender}",
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = timeFmt.format(Date(item.timestampMs)),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Text(
+                                                    text = item.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
