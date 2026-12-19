@@ -86,12 +86,17 @@ fun CompanionConfigScreen(
     onRequestBluetoothPermission: () -> Unit,
     onRequestPostNotificationPermission: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
+    onStereoSettingChanged: (String, String) -> Unit = { _, _ -> },
+    onPushAllStereoSettings: () -> Unit = {},
+    onPullAllStereoSettings: () -> Unit = {},
+    onResetStereoCards: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val config = uiState.config
     val status = uiState.status
     val perms = uiState.permissions
     var wifiIpDraft by remember(config.wifiHost) { mutableStateOf(config.wifiHost) }
+    var activeTab by remember { mutableStateOf(0) } // 0 = Link & Permissions, 1 = Stereo Live Config
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -157,7 +162,81 @@ fun CompanionConfigScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Two-tab selector: Link/Permissions vs Live Stereo Dashboard Config
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val tab0Selected = activeTab == 0
+                        val tab1Selected = activeTab == 1
+                        Surface(
+                            onClick = { activeTab = 0 },
+                            color = if (tab0Selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (tab0Selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("tab_link_setup")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Conexión y permisos",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (tab0Selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (tab0Selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = { activeTab = 1 },
+                            color = if (tab1Selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (tab1Selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("tab_stereo_settings")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Ajustes del estéreo",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (tab1Selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (tab1Selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
+
+                if (activeTab == 1) {
+                    item {
+                        StereoDashboardSettingsCards(
+                            config = uiState.stereoConfig,
+                            isConnected = status.isAnyConnected,
+                            onSettingChanged = onStereoSettingChanged,
+                            onPushAll = onPushAllStereoSettings,
+                            onPullAll = onPullAllStereoSettings,
+                            onResetCards = onResetStereoCards
+                        )
+                    }
+                } else {
 
                 // Master Service & Link Status
                 item {
@@ -497,6 +576,7 @@ fun CompanionConfigScreen(
                         )
                     }
                 }
+                } // end else (activeTab == 0)
             }
         }
     }

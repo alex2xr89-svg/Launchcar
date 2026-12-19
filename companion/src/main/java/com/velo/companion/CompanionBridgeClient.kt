@@ -70,6 +70,9 @@ class CompanionBridgeClient(private val context: Context) {
     private val _incomingCommands = MutableSharedFlow<VeloLinkPacket.RemoteCommand>(extraBufferCapacity = 8)
     val incomingCommands: SharedFlow<VeloLinkPacket.RemoteCommand> = _incomingCommands.asSharedFlow()
 
+    private val _incomingSettings = MutableSharedFlow<VeloLinkPacket.SettingUpdate>(extraBufferCapacity = 64)
+    val incomingSettings: SharedFlow<VeloLinkPacket.SettingUpdate> = _incomingSettings.asSharedFlow()
+
     private var activeConfig: CompanionConfig? = null
     private var running = false
 
@@ -246,8 +249,10 @@ class CompanionBridgeClient(private val context: Context) {
                 val line = input.readLine() ?: break
                 if (line.isBlank()) continue
                 val packet = VeloLinkProtocol.decode(line) ?: continue
-                if (packet is VeloLinkPacket.RemoteCommand) {
-                    _incomingCommands.tryEmit(packet)
+                when (packet) {
+                    is VeloLinkPacket.RemoteCommand -> _incomingCommands.tryEmit(packet)
+                    is VeloLinkPacket.SettingUpdate -> _incomingSettings.tryEmit(packet)
+                    else -> Unit
                 }
             }
         } catch (_: Exception) {
@@ -279,6 +284,8 @@ class CompanionBridgeClient(private val context: Context) {
                 sendBatteryPacket(bat.copy(timestampMs = System.currentTimeMillis()), force = true)
             }
         }
+        // Pull the stereo's current config so phone controls mirror reality immediately
+        sendCommand(VeloLinkProtocol.ACTION_GET_CONFIG)
     }
 
     fun sendMediaSnapshot(
@@ -380,6 +387,47 @@ class CompanionBridgeClient(private val context: Context) {
         if (!force && now - lastSentBatteryTimeMs < 5000L) return
         lastSentBatteryTimeMs = now
         sendPacketToWriters(packet, targetWriters)
+    }
+
+    fun sendSetting(key: String, value: String) {
+        if (writers.isEmpty()) return
+        sendPacket(VeloLinkPacket.SettingUpdate(key = key, value = value))
+    }
+
+    fun sendSettingsBatch(pairs: List<Pair<String, String>>) {
+        val targetWriters = writers.toList()
+        if (targetWriters.isEmpty() || pairs.isEmpty()) return
+        val lines = pairs.map { (k, v) -> VeloLinkProtocol.encode(VeloLinkPacket.SettingUpdate(k, v)) }
+        scope.launch {
+            var delivered = 0L
+            for (entry in targetWriters) {
+                val ok = runCatching {
+                    synchronized(entry.writer) {
+                        for (line in lines) {
+                            entry.writer.write(line)
+                            entry.writer.newLine()
+                        }
+                        entry.writer.flush()
+                    }
+                }.isSuccess
+                if (ok) {
+                    delivered += lines.size
+                } else {
+                    writers.remove(entry)
+                    runCatching { entry.closeable.close() }
+                }
+            }
+            if (delivered > 0L) {
+                _status.update { it.copy(packetsSent = it.packetsSent + lines.size) }
+            } else {
+                updateConnectionFlags()
+            }
+        }
+    }
+
+    fun sendCommand(action: String, valueMs: Long = 0L) {
+        if (writers.isEmpty()) return
+        sendPacket(VeloLinkPacket.RemoteCommand(action = action, valueMs = valueMs))
     }
 
     private fun sendPacket(packet: VeloLinkPacket) {

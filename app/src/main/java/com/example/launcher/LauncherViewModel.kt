@@ -305,7 +305,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Execute remote playback commands received by Phone from Car Stereo
+        // Execute remote playback & config commands received from Car Stereo or Velo Link phone app
         viewModelScope.launch {
             companionBridgeRepository.incomingCommands.collect { cmd ->
                 when (cmd.action) {
@@ -315,7 +315,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     VeloLinkProtocol.ACTION_REWIND_10 -> mediaRepository.seekRelative(-10_000L)
                     VeloLinkProtocol.ACTION_FORWARD_10 -> mediaRepository.seekRelative(10_000L)
                     VeloLinkProtocol.ACTION_SEEK -> mediaRepository.seekTo(cmd.valueMs)
+                    VeloLinkProtocol.ACTION_GET_CONFIG -> sendCurrentSettingsToPhone()
+                    VeloLinkProtocol.ACTION_RESET_CARDS -> resetAllCardsAndLayouts()
                 }
+            }
+        }
+
+        // Apply live dashboard settings received in real time from Velo Link phone app
+        viewModelScope.launch {
+            companionBridgeRepository.incomingSettings.collect { update ->
+                applyIncomingSetting(update.key, update.value)
             }
         }
 
@@ -1511,6 +1520,120 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshCompanionBridge() {
         companionBridgeRepository.refreshAdapterAndDevices()
+    }
+
+    private fun applyIncomingSetting(key: String, value: String) {
+        val boolVal = value.equals("true", ignoreCase = true) || value == "1"
+        viewModelScope.launch {
+            when (key) {
+                VeloLinkProtocol.KEY_THEME_MODE ->
+                    preferences.setThemeMode(LauncherThemeMode.fromKey(value))
+                VeloLinkProtocol.KEY_ACCENT_STYLE ->
+                    preferences.setAccentStyle(LauncherAccentStyle.fromKey(value))
+                VeloLinkProtocol.KEY_BACKGROUND_STYLE ->
+                    preferences.setBackgroundStyle(LauncherBackgroundStyle.fromKey(value))
+                VeloLinkProtocol.KEY_VISUALIZER_STYLE ->
+                    preferences.setMusicVisualizerStyle(MusicVisualizerStyle.fromKey(value))
+                VeloLinkProtocol.KEY_CARD_OPACITY -> {
+                    val opacity = value.toFloatOrNull() ?: return@launch
+                    liveCardOpacityOverrideFlow.value = null
+                    preferences.setCardOpacity(opacity)
+                }
+                VeloLinkProtocol.KEY_UI_SCALE -> {
+                    val scale = value.toFloatOrNull() ?: return@launch
+                    preferences.setUiScale(scale)
+                }
+                VeloLinkProtocol.KEY_ODOMETER_MODE ->
+                    preferences.setOdometerDisplayMode(OdometerDisplayMode.fromKey(value))
+                VeloLinkProtocol.KEY_ODOMETER_BG ->
+                    preferences.setOdometerBackgroundStyle(OdometerBackgroundStyle.fromKey(value))
+                VeloLinkProtocol.KEY_USE_24H_CLOCK ->
+                    preferences.setUse24HourClock(boolVal)
+                VeloLinkProtocol.KEY_SHOW_ICONS ->
+                    preferences.setShowIcons(boolVal)
+                VeloLinkProtocol.KEY_AUTO_LAUNCH_SINGLE ->
+                    preferences.setAutoLaunchSingleMatch(boolVal)
+                VeloLinkProtocol.KEY_START_ON_BOOT ->
+                    setStartOnBoot(boolVal)
+                VeloLinkProtocol.KEY_GPS_SOURCE_MODE ->
+                    preferences.setGpsSourceMode(GpsSourceMode.fromKey(value))
+                VeloLinkProtocol.KEY_AA_LAUNCH_MODE ->
+                    preferences.setAndroidAutoLaunchMode(AndroidAutoLaunchMode.fromKey(value))
+                VeloLinkProtocol.KEY_AA_PACKAGE ->
+                    preferences.setAndroidAutoPackage(value)
+                VeloLinkProtocol.KEY_SHOW_PLAYER ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.PLAYER, boolVal)
+                VeloLinkProtocol.KEY_SHOW_MAPS ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.MAPS, boolVal)
+                VeloLinkProtocol.KEY_SHOW_ANDROID_AUTO ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.ANDROID_AUTO, boolVal)
+                VeloLinkProtocol.KEY_SHOW_ODOMETER ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.ODOMETER, boolVal)
+                VeloLinkProtocol.KEY_SHOW_NOTIFICATIONS ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.NOTIFICATIONS, boolVal)
+                VeloLinkProtocol.KEY_SHOW_EQUALIZER ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.EQUALIZER, boolVal)
+                VeloLinkProtocol.KEY_SHOW_CLOCK ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.CLOCK, boolVal)
+                VeloLinkProtocol.KEY_SHOW_PHOTOS ->
+                    preferences.setCardVisible(com.example.ui.DashboardCard.PHOTOS, boolVal)
+                VeloLinkProtocol.KEY_PHOTO_INTERVAL -> {
+                    val secs = value.toIntOrNull() ?: return@launch
+                    preferences.setPhotoIntervalSeconds(secs)
+                }
+                VeloLinkProtocol.KEY_PHOTOS_PAUSED ->
+                    preferences.setPhotosPaused(boolVal)
+                VeloLinkProtocol.KEY_EQ_ENABLED -> {
+                    equalizerRepository.setEnabled(boolVal)
+                    persistEqualizerConfig()
+                }
+                VeloLinkProtocol.KEY_EQ_PRESET -> {
+                    equalizerRepository.selectPreset(EqualizerPreset.fromId(value))
+                    persistEqualizerConfig()
+                }
+                VeloLinkProtocol.KEY_EQ_BASS_BOOST -> {
+                    val boost = value.toIntOrNull() ?: return@launch
+                    equalizerRepository.setBassBoostPercent(boost.coerceIn(0, 100))
+                    persistEqualizerConfig()
+                }
+            }
+        }
+    }
+
+    private fun sendCurrentSettingsToPhone() {
+        val s = _uiState.value.settings
+        val eq = equalizerRepository.eqState.value
+        val pairs = listOf(
+            VeloLinkProtocol.KEY_THEME_MODE to s.themeMode.storageKey,
+            VeloLinkProtocol.KEY_ACCENT_STYLE to s.accentStyle.storageKey,
+            VeloLinkProtocol.KEY_BACKGROUND_STYLE to s.backgroundStyle.storageKey,
+            VeloLinkProtocol.KEY_VISUALIZER_STYLE to s.musicVisualizerStyle.storageKey,
+            VeloLinkProtocol.KEY_CARD_OPACITY to String.format(Locale.US, "%.2f", s.cardOpacity),
+            VeloLinkProtocol.KEY_UI_SCALE to String.format(Locale.US, "%.2f", s.uiScale),
+            VeloLinkProtocol.KEY_ODOMETER_MODE to s.odometerDisplayMode.storageKey,
+            VeloLinkProtocol.KEY_ODOMETER_BG to s.odometerBackgroundStyle.storageKey,
+            VeloLinkProtocol.KEY_USE_24H_CLOCK to s.use24HourClock.toString(),
+            VeloLinkProtocol.KEY_SHOW_ICONS to s.showIcons.toString(),
+            VeloLinkProtocol.KEY_AUTO_LAUNCH_SINGLE to s.autoLaunchSingleMatch.toString(),
+            VeloLinkProtocol.KEY_START_ON_BOOT to s.startOnBoot.toString(),
+            VeloLinkProtocol.KEY_GPS_SOURCE_MODE to s.gpsSourceMode.key,
+            VeloLinkProtocol.KEY_AA_LAUNCH_MODE to s.androidAutoLaunchMode.key,
+            VeloLinkProtocol.KEY_AA_PACKAGE to s.androidAutoPackage,
+            VeloLinkProtocol.KEY_SHOW_PLAYER to s.showPlayerCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_MAPS to s.showMapsCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_ANDROID_AUTO to s.showAndroidAutoCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_ODOMETER to s.showOdometerCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_NOTIFICATIONS to s.showNotificationsCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_EQUALIZER to s.showEqualizerCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_CLOCK to s.showClockCard.toString(),
+            VeloLinkProtocol.KEY_SHOW_PHOTOS to s.showPhotosCard.toString(),
+            VeloLinkProtocol.KEY_PHOTO_INTERVAL to s.photoIntervalSeconds.toString(),
+            VeloLinkProtocol.KEY_PHOTOS_PAUSED to s.photosPaused.toString(),
+            VeloLinkProtocol.KEY_EQ_ENABLED to eq.isEnabled.toString(),
+            VeloLinkProtocol.KEY_EQ_PRESET to eq.presetId,
+            VeloLinkProtocol.KEY_EQ_BASS_BOOST to eq.bassBoostPercent.toString()
+        )
+        companionBridgeRepository.sendSettingsBatch(pairs)
     }
 
     fun dismissChatBanner() {

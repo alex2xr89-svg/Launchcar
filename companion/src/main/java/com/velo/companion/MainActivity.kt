@@ -113,7 +113,11 @@ class MainActivity : ComponentActivity() {
                                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                             }
                         }
-                    }
+                    },
+                    onStereoSettingChanged = viewModel::updateStereoSetting,
+                    onPushAllStereoSettings = viewModel::pushAllStereoSettings,
+                    onPullAllStereoSettings = viewModel::pullStereoSettings,
+                    onResetStereoCards = viewModel::resetStereoCards
                 )
             }
         }

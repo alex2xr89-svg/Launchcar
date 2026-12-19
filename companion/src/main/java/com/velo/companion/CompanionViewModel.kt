@@ -31,6 +31,7 @@ data class CompanionPermissionsState(
 
 data class CompanionUiState(
     val config: CompanionConfig = CompanionConfig(),
+    val stereoConfig: StereoDashboardConfig = StereoDashboardConfig(),
     val status: CompanionBridgeStatus = CompanionBridgeStatus(),
     val permissions: CompanionPermissionsState = CompanionPermissionsState()
 )
@@ -43,9 +44,10 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
 
     val uiState: StateFlow<CompanionUiState> = combine(
         preferences.configFlow,
+        preferences.stereoConfigFlow,
         VeloLinkService.liveStatus,
         permissionsFlow
-    ) { config, status, perms ->
+    ) { config, stereoConfig, status, perms ->
         val mergedDevices = status.pairedBtDevices.ifEmpty { perms.localPairedDevices }
         val mergedStatus = status.copy(
             hasBluetoothPermission = perms.hasBluetoothPermission,
@@ -54,6 +56,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         )
         CompanionUiState(
             config = config,
+            stereoConfig = stereoConfig,
             status = mergedStatus,
             permissions = perms
         )
@@ -90,15 +93,11 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setWifiHost(host: String) {
-        viewModelScope.launch {
-            preferences.setWifiHost(host)
-        }
+        viewModelScope.launch { preferences.setWifiHost(host) }
     }
 
     fun setBtAddress(address: String) {
-        viewModelScope.launch {
-            preferences.setBtAddress(address)
-        }
+        viewModelScope.launch { preferences.setBtAddress(address) }
     }
 
     fun setSendMedia(enabled: Boolean) {
@@ -119,6 +118,37 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setStartOnBoot(enabled: Boolean) {
         viewModelScope.launch { preferences.setStartOnBoot(enabled) }
+    }
+
+    fun updateStereoSetting(key: String, value: String) {
+        // Send immediately over the active Wi-Fi/BT link for real-time stereo updates
+        VeloLinkService.sendStereoSetting(key, value)
+        viewModelScope.launch {
+            preferences.setStereoSetting(key, value)
+        }
+    }
+
+    fun pushAllStereoSettings() {
+        VeloLinkService.pushAllStereoSettings(uiState.value.stereoConfig)
+    }
+
+    fun pullStereoSettings() {
+        VeloLinkService.requestStereoSettings()
+    }
+
+    fun resetStereoCards() {
+        VeloLinkService.sendStereoCommand(VeloLinkProtocol.ACTION_RESET_CARDS)
+        viewModelScope.launch {
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_PLAYER, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_MAPS, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_ANDROID_AUTO, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_ODOMETER, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_NOTIFICATIONS, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_EQUALIZER, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_CLOCK, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_SHOW_PHOTOS, "true")
+            preferences.setStereoSetting(VeloLinkProtocol.KEY_CARD_OPACITY, "1.00")
+        }
     }
 
     @SuppressLint("MissingPermission")

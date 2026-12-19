@@ -45,6 +45,22 @@ class VeloLinkService : Service() {
             instance?.bridgeClient?.refreshAdapterAndDevices()
         }
 
+        fun sendStereoSetting(key: String, value: String) {
+            instance?.bridgeClient?.sendSetting(key, value)
+        }
+
+        fun pushAllStereoSettings(config: StereoDashboardConfig) {
+            instance?.bridgeClient?.sendSettingsBatch(config.toSettingPairs())
+        }
+
+        fun requestStereoSettings() {
+            instance?.bridgeClient?.sendCommand(VeloLinkProtocol.ACTION_GET_CONFIG)
+        }
+
+        fun sendStereoCommand(action: String) {
+            instance?.bridgeClient?.sendCommand(action)
+        }
+
         fun startOrSync(context: Context) {
             val intent = Intent(context, VeloLinkService::class.java).apply {
                 action = ACTION_START_OR_SYNC
@@ -169,6 +185,12 @@ class VeloLinkService : Service() {
         scope.launch {
             bridgeClient.incomingCommands.collect { cmd ->
                 mediaObserver.executeRemoteCommand(cmd)
+            }
+        }
+
+        scope.launch {
+            bridgeClient.incomingSettings.collect { update ->
+                preferences.setStereoSetting(update.key, update.value)
             }
         }
 

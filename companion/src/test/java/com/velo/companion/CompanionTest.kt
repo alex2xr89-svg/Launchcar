@@ -67,6 +67,30 @@ class CompanionTest {
         val cmd = VeloLinkPacket.RemoteCommand(action = VeloLinkProtocol.ACTION_NEXT, valueMs = 0L)
         val decodedCmd = VeloLinkProtocol.decode(VeloLinkProtocol.encode(cmd)) as VeloLinkPacket.RemoteCommand
         assertEquals(VeloLinkProtocol.ACTION_NEXT, decodedCmd.action)
+
+        val cfg = VeloLinkPacket.SettingUpdate(
+            key = VeloLinkProtocol.KEY_ACCENT_STYLE,
+            value = "neon_green"
+        )
+        val decodedCfg = VeloLinkProtocol.decode(VeloLinkProtocol.encode(cfg)) as VeloLinkPacket.SettingUpdate
+        assertEquals(VeloLinkProtocol.KEY_ACCENT_STYLE, decodedCfg.key)
+        assertEquals("neon_green", decodedCfg.value)
+    }
+
+    @Test
+    fun stereoConfigSerializesAllKeysAndUpdatesState() {
+        val base = StereoDashboardConfig()
+        val updated = base
+            .withKeyValue(VeloLinkProtocol.KEY_ACCENT_STYLE, "neon_green")
+            .withKeyValue(VeloLinkProtocol.KEY_ODOMETER_BG, "white")
+            .withKeyValue(VeloLinkProtocol.KEY_SHOW_PHOTOS, "false")
+        assertEquals("neon_green", updated.accentStyle)
+        assertEquals("white", updated.odometerBg)
+        assertFalse(updated.showPhotos)
+        val map = updated.toSettingPairs().toMap()
+        assertEquals("neon_green", map[VeloLinkProtocol.KEY_ACCENT_STYLE])
+        assertEquals("white", map[VeloLinkProtocol.KEY_ODOMETER_BG])
+        assertEquals("false", map[VeloLinkProtocol.KEY_SHOW_PHOTOS])
     }
 
     @Test
@@ -91,6 +115,8 @@ class CompanionTest {
     fun configScreenDisplaysControlsAndHandlesInteractions() {
         var serviceToggled = false
         var savedIp = ""
+        var changedKey = ""
+        var changedValue = ""
 
         composeTestRule.setContent {
             CompanionTheme {
@@ -99,6 +125,7 @@ class CompanionTest {
                         config = CompanionConfig(serviceEnabled = true),
                         status = CompanionBridgeStatus(
                             isServiceRunning = true,
+                            isWifiConnected = true,
                             discoveredCarHost = "192.168.43.1",
                             pairedBtDevices = listOf(PairedBtDevice("Velo Stereo", "00:11:22:33:44:55"))
                         ),
@@ -120,7 +147,11 @@ class CompanionTest {
                     onRequestLocationPermission = {},
                     onRequestBluetoothPermission = {},
                     onRequestPostNotificationPermission = {},
-                    onRequestBatteryOptimization = {}
+                    onRequestBatteryOptimization = {},
+                    onStereoSettingChanged = { k, v ->
+                        changedKey = k
+                        changedValue = v
+                    }
                 )
             }
         }
@@ -134,5 +165,14 @@ class CompanionTest {
             .assertIsDisplayed()
             .performClick()
         assertEquals("192.168.43.1", savedIp)
+
+        // Switch to Stereo Dashboard Settings tab and select Neon Green accent
+        composeTestRule.onNodeWithTag("tab_stereo_settings").performClick()
+        composeTestRule.onNodeWithTag("stereo_accent_neon_green")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(VeloLinkProtocol.KEY_ACCENT_STYLE, changedKey)
+        assertEquals("neon_green", changedValue)
     }
 }

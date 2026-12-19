@@ -64,6 +64,11 @@ sealed interface VeloLinkPacket {
         val temperatureC: Float,
         val timestampMs: Long
     ) : VeloLinkPacket
+
+    data class SettingUpdate(
+        val key: String,
+        val value: String
+    ) : VeloLinkPacket
 }
 
 /**
@@ -81,6 +86,38 @@ object VeloLinkProtocol {
     const val ACTION_REWIND_10 = "rw10"
     const val ACTION_FORWARD_10 = "fw10"
     const val ACTION_SEEK = "seek"
+    const val ACTION_GET_CONFIG = "get_cfg"
+    const val ACTION_RESET_CARDS = "reset_cards"
+
+    // Real-time dashboard configuration keys
+    const val KEY_THEME_MODE = "theme_mode"
+    const val KEY_ACCENT_STYLE = "accent_style"
+    const val KEY_BACKGROUND_STYLE = "background_style"
+    const val KEY_VISUALIZER_STYLE = "visualizer_style"
+    const val KEY_CARD_OPACITY = "card_opacity"
+    const val KEY_UI_SCALE = "ui_scale"
+    const val KEY_ODOMETER_MODE = "odometer_mode"
+    const val KEY_ODOMETER_BG = "odometer_bg"
+    const val KEY_USE_24H_CLOCK = "use_24h_clock"
+    const val KEY_SHOW_ICONS = "show_icons"
+    const val KEY_AUTO_LAUNCH_SINGLE = "auto_launch_single"
+    const val KEY_START_ON_BOOT = "start_on_boot"
+    const val KEY_GPS_SOURCE_MODE = "gps_source_mode"
+    const val KEY_AA_LAUNCH_MODE = "aa_launch_mode"
+    const val KEY_AA_PACKAGE = "aa_package"
+    const val KEY_SHOW_PLAYER = "show_player"
+    const val KEY_SHOW_MAPS = "show_maps"
+    const val KEY_SHOW_ANDROID_AUTO = "show_android_auto"
+    const val KEY_SHOW_ODOMETER = "show_odometer"
+    const val KEY_SHOW_NOTIFICATIONS = "show_notifications"
+    const val KEY_SHOW_EQUALIZER = "show_equalizer"
+    const val KEY_SHOW_CLOCK = "show_clock"
+    const val KEY_SHOW_PHOTOS = "show_photos"
+    const val KEY_PHOTO_INTERVAL = "photo_interval"
+    const val KEY_PHOTOS_PAUSED = "photos_paused"
+    const val KEY_EQ_ENABLED = "eq_enabled"
+    const val KEY_EQ_PRESET = "eq_preset"
+    const val KEY_EQ_BASS_BOOST = "eq_bass_boost"
 
     fun encode(packet: VeloLinkPacket): String = when (packet) {
         is VeloLinkPacket.MediaUpdate -> buildString(256) {
@@ -133,6 +170,13 @@ object VeloLinkProtocol {
             appendStringField("src", packet.pluggedSource)
             append(",\"tmp\":").append(String.format(Locale.US, "%.1f", packet.temperatureC))
             append(",\"ts\":").append(packet.timestampMs)
+            append('}')
+        }
+
+        is VeloLinkPacket.SettingUpdate -> buildString(80) {
+            append("{\"t\":\"cfg\"")
+            appendStringField("k", packet.key)
+            appendStringField("v", packet.value)
             append('}')
         }
     }
@@ -196,6 +240,15 @@ object VeloLinkProtocol {
                     pluggedSource = fields["src"].orEmpty().ifBlank { "none" },
                     temperatureC = fields["tmp"]?.toFloatOrNull() ?: 0f,
                     timestampMs = fields["ts"]?.toLongOrNull() ?: 0L
+                )
+            }
+
+            "cfg" -> {
+                val key = fields["k"].orEmpty()
+                if (key.isBlank()) return null
+                VeloLinkPacket.SettingUpdate(
+                    key = key,
+                    value = fields["v"].orEmpty()
                 )
             }
 

@@ -158,6 +158,9 @@ class CompanionBridgeRepository(private val context: Context) {
     private val _incomingCommands = MutableSharedFlow<VeloLinkPacket.RemoteCommand>(extraBufferCapacity = 8)
     val incomingCommands: SharedFlow<VeloLinkPacket.RemoteCommand> = _incomingCommands.asSharedFlow()
 
+    private val _incomingSettings = MutableSharedFlow<VeloLinkPacket.SettingUpdate>(extraBufferCapacity = 64)
+    val incomingSettings: SharedFlow<VeloLinkPacket.SettingUpdate> = _incomingSettings.asSharedFlow()
+
     private var currentRole: CompanionDeviceRole = CompanionDeviceRole.OFF
     private var targetWifiHost: String = ""
     private var targetBtAddress: String = ""
@@ -526,6 +529,10 @@ class CompanionBridgeRepository(private val context: Context) {
                     viaBluetooth = hasBt
                 )
             }
+
+            is VeloLinkPacket.SettingUpdate -> {
+                _incomingSettings.tryEmit(packet)
+            }
         }
     }
 
@@ -672,6 +679,42 @@ class CompanionBridgeRepository(private val context: Context) {
         if (activeWriters.isEmpty()) return false
         sendPacket(VeloLinkPacket.RemoteCommand(action = action, valueMs = valueMs))
         return true
+    }
+
+    fun sendSettingUpdate(key: String, value: String) {
+        if (activeWriters.isEmpty()) return
+        sendPacket(VeloLinkPacket.SettingUpdate(key = key, value = value))
+    }
+
+    fun sendSettingsBatch(pairs: List<Pair<String, String>>) {
+        val writers = activeWriters.toList()
+        if (writers.isEmpty() || pairs.isEmpty()) return
+        val lines = pairs.map { (k, v) -> VeloLinkProtocol.encode(VeloLinkPacket.SettingUpdate(k, v)) }
+        scope.launch {
+            var delivered = 0L
+            for (entry in writers) {
+                val ok = runCatching {
+                    synchronized(entry.writer) {
+                        for (line in lines) {
+                            entry.writer.write(line)
+                            entry.writer.newLine()
+                        }
+                        entry.writer.flush()
+                    }
+                }.isSuccess
+                if (ok) {
+                    delivered += lines.size
+                } else {
+                    activeWriters.remove(entry)
+                    runCatching { entry.closeable.close() }
+                }
+            }
+            if (delivered > 0L) {
+                _bridgeState.update { it.copy(packetsSent = it.packetsSent + lines.size) }
+            } else {
+                updateConnectionFlags()
+            }
+        }
     }
 
     private fun sendPacket(packet: VeloLinkPacket) {
