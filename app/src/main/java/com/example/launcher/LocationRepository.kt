@@ -44,6 +44,10 @@ data class CarMapsUiState(
     val routeDurationSeconds: Double? = null,
     val isLoadingRoute: Boolean = false,
     val routeFailed: Boolean = false,
+    val isFollowingGps: Boolean = true,
+    val speedKmh: Float = 0f,
+    val bearingDegrees: Float? = null,
+    val accuracyMeters: Int? = null,
     val refreshNonce: Int = 0
 ) {
     val embedUrl: String
@@ -101,7 +105,8 @@ data class GpsSpeedSample(
     val longitude: Double,
     val speedKmh: Float,
     val deltaDistanceMeters: Float,
-    val accuracyMeters: Int?
+    val accuracyMeters: Int?,
+    val bearingDegrees: Float? = null
 )
 
 class LocationRepository(private val context: Context) {
@@ -219,7 +224,8 @@ class LocationRepository(private val context: Context) {
                         longitude = location.longitude,
                         speedKmh = kmh,
                         deltaDistanceMeters = deltaMeters,
-                        accuracyMeters = if (location.hasAccuracy()) location.accuracy.roundToInt() else null
+                        accuracyMeters = if (location.hasAccuracy()) location.accuracy.roundToInt() else null,
+                        bearingDegrees = if (location.hasBearing()) location.bearing else null
                     )
                 )
             }

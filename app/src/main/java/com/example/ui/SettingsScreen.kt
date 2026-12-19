@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,24 +39,32 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -97,6 +106,8 @@ import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LauncherUiState
 import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
+import com.example.launcher.OfflinePackStatus
+import com.example.launcher.SpanishVoicePacksState
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
@@ -136,6 +147,14 @@ fun SettingsScreen(
     onRefreshCompanionBridge: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onUnhideApp: (AppEntry) -> Unit,
+    onSetAssistantName: (String) -> Unit = {},
+    onSetAssistantWakeWordEnabled: (Boolean) -> Unit = {},
+    onSetAssistantOfflineOnly: (Boolean) -> Unit = {},
+    voicePacks: SpanishVoicePacksState = SpanishVoicePacksState(),
+    onCheckSpanishPacks: () -> Unit = {},
+    onDownloadSpanishStt: () -> Unit = {},
+    onInstallSpanishTts: () -> Unit = {},
+    onOpenVoiceSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -143,6 +162,9 @@ fun SettingsScreen(
     var showHiddenApps by remember { mutableStateOf(false) }
     var wifiIpDraft by remember(uiState.settings.companionWifiHost) {
         mutableStateOf(uiState.settings.companionWifiHost)
+    }
+    var assistantNameDraft by remember(uiState.settings.assistantName) {
+        mutableStateOf(uiState.settings.assistantName)
     }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
@@ -268,6 +290,236 @@ fun SettingsScreen(
                         testTag = "switch_start_on_boot",
                         onCheckedChange = onSetStartOnBoot
                     )
+                }
+
+                SettingsSection(title = stringResource(R.string.settings_section_voice_ai)) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.voice_ai_name_title),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = stringResource(R.string.voice_ai_name_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = assistantNameDraft,
+                                onValueChange = { if (it.length <= 24) assistantNameDraft = it },
+                                singleLine = true,
+                                placeholder = { Text(stringResource(R.string.voice_ai_name_hint)) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_voice_ai_name_input")
+                            )
+                            androidx.compose.material3.Button(
+                                onClick = { onSetAssistantName(assistantNameDraft) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_voice_ai_name_save")
+                            ) {
+                                Text(stringResource(R.string.voice_ai_name_save))
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Mic,
+                        title = stringResource(R.string.voice_ai_wake_title),
+                        subtitle = stringResource(
+                            R.string.voice_ai_wake_desc,
+                            uiState.settings.assistantName
+                        ),
+                        checked = uiState.settings.assistantWakeWordEnabled,
+                        testTag = "switch_voice_ai_wake_word",
+                        onCheckedChange = onSetAssistantWakeWordEnabled
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.WifiOff,
+                        title = stringResource(R.string.voice_ai_offline_title),
+                        subtitle = stringResource(R.string.voice_ai_offline_desc),
+                        checked = uiState.settings.assistantOfflineOnly,
+                        testTag = "switch_voice_ai_offline_only",
+                        onCheckedChange = onSetAssistantOfflineOnly
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    // Spanish offline STT pack status + download action
+                    val sttSubtitle = when (voicePacks.sttStatus) {
+                        OfflinePackStatus.INSTALLED ->
+                            voicePacks.statusMessage ?: stringResource(R.string.voice_ai_pack_installed)
+                        OfflinePackStatus.DOWNLOADING -> {
+                            val pct = voicePacks.sttDownloadPercent
+                            if (pct != null) {
+                                stringResource(R.string.voice_ai_pack_downloading_pct, pct)
+                            } else {
+                                stringResource(R.string.voice_ai_pack_downloading)
+                            }
+                        }
+                        else -> voicePacks.statusMessage ?: stringResource(R.string.voice_ai_pack_missing)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (voicePacks.sttStatus == OfflinePackStatus.INSTALLED) {
+                                    Icons.Rounded.CheckCircle
+                                } else {
+                                    Icons.Outlined.Translate
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.voice_ai_pack_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = sttSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (voicePacks.sttStatus == OfflinePackStatus.CHECKING ||
+                                voicePacks.sttStatus == OfflinePackStatus.DOWNLOADING
+                            ) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier
+                                        .padding(horizontal = 12.dp)
+                                        .size(20.dp)
+                                )
+                            } else {
+                                IconButton(
+                                    onClick = onCheckSpanishPacks,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_refresh_spanish_pack")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.voice_ai_pack_refresh_cd),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (voicePacks.sttStatus != OfflinePackStatus.DOWNLOADING &&
+                            voicePacks.sttStatus != OfflinePackStatus.CHECKING
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (voicePacks.sttStatus != OfflinePackStatus.INSTALLED &&
+                                    voicePacks.sttStatus != OfflinePackStatus.UNSUPPORTED
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onDownloadSpanishStt,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_download_spanish_pack")
+                                    ) {
+                                        Text(stringResource(R.string.voice_ai_pack_download_button))
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenVoiceSettings,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_open_voice_settings")
+                                ) {
+                                    Text(stringResource(R.string.voice_ai_pack_open_settings))
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    // Spanish TTS voice data row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (voicePacks.ttsInstalled) {
+                                Icons.Rounded.CheckCircle
+                            } else {
+                                Icons.Rounded.RecordVoiceOver
+                            },
+                            contentDescription = null,
+                            tint = if (voicePacks.ttsInstalled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.voice_ai_tts_pack_title),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (voicePacks.ttsInstalled) R.string.voice_ai_tts_pack_installed
+                                    else R.string.voice_ai_tts_pack_missing
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (voicePacks.ttsInstalled) {
+                            OutlinedButton(
+                                onClick = onOpenVoiceSettings,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_open_tts_settings")
+                            ) {
+                                Text(stringResource(R.string.voice_ai_pack_open_settings))
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onInstallSpanishTts,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_install_spanish_tts")
+                            ) {
+                                Text(stringResource(R.string.voice_ai_tts_pack_button))
+                            }
+                        }
+                    }
                 }
 
                 SettingsSection(title = stringResource(R.string.settings_section_link)) {

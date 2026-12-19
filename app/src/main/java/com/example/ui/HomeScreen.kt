@@ -99,6 +99,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -148,6 +149,7 @@ fun HomeScreen(
     onClearMapRoute: () -> Unit,
     onToggleMapsLayer: () -> Unit,
     onRefreshMapsLocation: () -> Unit,
+    onFollowGpsToggle: (Boolean) -> Unit = {},
     onOpenExternalNavigation: () -> Unit,
     onSaveMapsLayout: (Float, Float, Float, Float) -> Unit,
     onResetMapsLayout: () -> Unit,
@@ -177,6 +179,7 @@ fun HomeScreen(
     onSaveNotificationsLayout: (Float, Float, Float, Float) -> Unit,
     onResetNotificationsLayout: () -> Unit,
     onOpenChatApp: (ChatAppType) -> Boolean,
+    onRefreshNotifications: () -> Unit = {},
     onClearChatNotifications: () -> Unit,
     onLaunchAndroidAuto: (String?) -> Unit,
     onSelectAndroidAutoPackage: (String) -> Unit,
@@ -881,6 +884,7 @@ fun HomeScreen(
                 onClearRoute = onClearMapRoute,
                 onToggleLayer = onToggleMapsLayer,
                 onRefreshLocation = onRefreshMapsLocation,
+                onFollowGpsToggle = onFollowGpsToggle,
                 onOpenNavigation = onOpenExternalNavigation,
                 onStartMove = { startMove(DashboardCard.MAPS) },
                 onDragMove = { dx, dy -> dragMove(DashboardCard.MAPS, dx, dy) },
@@ -1008,6 +1012,7 @@ fun HomeScreen(
                 onClearAll = onClearChatNotifications,
                 onOpenInbox = { onToggleMessagesOverlay(true) },
                 onOpenChatApp = onOpenChatApp,
+                onRefreshNotifications = onRefreshNotifications,
                 onStartMove = { startMove(DashboardCard.NOTIFICATIONS) },
                 onDragMove = { dx, dy -> dragMove(DashboardCard.NOTIFICATIONS, dx, dy) },
                 onEndMove = { endMove(DashboardCard.NOTIFICATIONS) },
@@ -1875,15 +1880,20 @@ private fun PlayerControlsPane(
     }
 
     @Composable
-    fun TrackMetadataAndVisualizer(showInlineThumb: Boolean, visualizerHeightDp: Int) {
+    fun TrackMetadataAndVisualizer(showInlineThumb: Boolean) {
         Column(
             modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy((6f * scale).dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((10f * scale).dp)
+                horizontalArrangement = if (showInlineThumb) {
+                    Arrangement.spacedBy((10f * scale).dp)
+                } else {
+                    Arrangement.Center
+                }
             ) {
                 if (showInlineThumb) {
                     val artSize = (58f * scale).dp
@@ -1918,6 +1928,7 @@ private fun PlayerControlsPane(
 
                 Column(
                     modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy((2f * scale).dp)
                 ) {
                     Text(
@@ -1928,9 +1939,12 @@ private fun PlayerControlsPane(
                             fontWeight = FontWeight.Bold
                         ),
                         color = titleColor,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("player_track_title")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("player_track_title")
                     )
 
                     val subtitleText = listOfNotNull(media.trackArtist, media.trackAlbum)
@@ -1945,9 +1959,12 @@ private fun PlayerControlsPane(
                             fontWeight = FontWeight.Medium
                         ),
                         color = subtitleColor,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("player_track_subtitle")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("player_track_subtitle")
                     )
 
                     if (media.trackTitle != null && (media.durationMs > 0L || displayPosMs > 0L)) {
@@ -2023,19 +2040,6 @@ private fun PlayerControlsPane(
                     }
                 }
             }
-
-            MusicSpectrumVisualizer(
-                isPlaying = isPlaying,
-                equalizer = equalizer,
-                style = visualizerStyle,
-                playbackSpeed = media.playbackSpeed,
-                barCount = if (isMaximizedMode) 28 else 22,
-                accentPrimary = MaterialTheme.colorScheme.primary,
-                accentSecondary = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(visualizerHeightDp.dp)
-            )
         }
     }
 
@@ -2234,7 +2238,7 @@ private fun PlayerControlsPane(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                TrackMetadataAndVisualizer(showInlineThumb = false, visualizerHeightDp = 20)
+                TrackMetadataAndVisualizer(showInlineThumb = false)
                 TransportAndVolumeRow(compactButtons = true)
             }
         }
@@ -2244,10 +2248,7 @@ private fun PlayerControlsPane(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             HeaderBar()
-            TrackMetadataAndVisualizer(
-                showInlineThumb = !isFullBleedBgArt,
-                visualizerHeightDp = (16f * scale).roundToInt().coerceIn(12, 24)
-            )
+            TrackMetadataAndVisualizer(showInlineThumb = !isFullBleedBgArt)
             TransportAndVolumeRow(compactButtons = false)
         }
     }

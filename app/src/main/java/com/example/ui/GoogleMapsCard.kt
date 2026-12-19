@@ -86,32 +86,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.example.R
 import com.example.launcher.CarMapsUiState
 import com.example.launcher.GpsActiveSource
-import com.example.launcher.MapTileRepository
 import com.example.ui.theme.effectiveCardSurfaceColor
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.MapsInitializer
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.MapStyleOptions
-import com.google.maps.android.compose.CameraMoveStartedReason
-import com.google.maps.android.compose.Circle
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapType
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.Polyline
-import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.compose.rememberUpdatedMarkerState
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -137,6 +117,7 @@ fun GoogleMapsCard(
     onToggleLayer: () -> Unit,
     onRefreshLocation: () -> Unit,
     onOpenNavigation: () -> Unit,
+    onFollowGpsToggle: (Boolean) -> Unit = {},
     onStartMove: () -> Unit,
     onDragMove: (Float, Float) -> Unit,
     onEndMove: () -> Unit,
@@ -169,6 +150,7 @@ fun GoogleMapsCard(
     val currentOnCloseOptions by rememberUpdatedState(onCloseOptions)
 
     var searchInput by remember(mapsState.searchQuery) { mutableStateOf(mapsState.searchQuery) }
+    var isSearchBarExpanded by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -176,6 +158,7 @@ fun GoogleMapsCard(
         val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
+            onFollowGpsToggle(true)
             onRefreshLocation()
         }
     }
@@ -212,14 +195,6 @@ fun GoogleMapsCard(
         isResizing -> MaterialTheme.colorScheme.primary
         isNeonAccent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
         else -> MaterialTheme.colorScheme.outline
-    }
-
-    val hasGoogleKey = remember { MapTileRepository.isGoogleMapsApiKeyConfigured() }
-    val hasPlayServices = remember(context) {
-        runCatching {
-            GoogleApiAvailability.getInstance()
-                .isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-        }.getOrDefault(false)
     }
 
     Surface(
@@ -343,7 +318,25 @@ fun GoogleMapsCard(
                         }
                     }
 
-                    if (showOptions) {
+                    if (!showOptions) {
+                        IconButton(
+                            onClick = {
+                                onBringToFront()
+                                isSearchBarExpanded = !isSearchBarExpanded
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size((36f * scale).dp.coerceAtLeast(34.dp))
+                                .testTag("maps_hud_search_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isSearchBarExpanded) Icons.Rounded.Close else Icons.Rounded.Directions,
+                                contentDescription = stringResource(R.string.maps_search_cd),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size((19f * scale).dp)
+                            )
+                        }
+                    } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -383,15 +376,16 @@ fun GoogleMapsCard(
                             IconButton(
                                 onClick = {
                                     onBringToFront()
-                                    val hasFine = ContextCompat.checkSelfPermission(
+                                    val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
                                         context,
                                         Manifest.permission.ACCESS_FINE_LOCATION
                                     ) == PackageManager.PERMISSION_GRANTED
-                                    val hasCoarse = ContextCompat.checkSelfPermission(
+                                    val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
                                         context,
                                         Manifest.permission.ACCESS_COARSE_LOCATION
                                     ) == PackageManager.PERMISSION_GRANTED
                                     if (hasFine || hasCoarse) {
+                                        onFollowGpsToggle(true)
                                         onRefreshLocation()
                                     } else {
                                         permissionLauncher.launch(
@@ -495,101 +489,137 @@ fun GoogleMapsCard(
                     }
                 }
 
-                // Inline Destination Search Bar only appears while options are open
-                if (showOptions) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height((38f * scale).dp.coerceAtLeast(34.dp))
-                    ) {
-                        Row(
+                // Inline Destination Search Bar appears in options or when toggled via 1-tap Route button
+                if (showOptions || isSearchBarExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                .fillMaxWidth()
+                                .height((38f * scale).dp.coerceAtLeast(36.dp))
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size((17f * scale).dp)
-                            )
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (searchInput.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.maps_search_placeholder),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = (12.5f * scale).sp
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size((17f * scale).dp)
+                                )
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (searchInput.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.maps_search_placeholder),
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = (12.5f * scale).sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = searchInput,
+                                        onValueChange = { searchInput = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = (13f * scale).sp,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(
+                                            onSearch = {
+                                                focusManager.clearFocus()
+                                                onSearchQuery(searchInput)
+                                                isSearchBarExpanded = false
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("maps_search_input")
                                     )
                                 }
-                                BasicTextField(
-                                    value = searchInput,
-                                    onValueChange = { searchInput = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = (13f * scale).sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(
-                                        onSearch = {
+                                if (searchInput.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchInput = ""
                                             focusManager.clearFocus()
-                                            onSearchQuery(searchInput)
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("maps_search_input")
-                                )
-                            }
-                            if (searchInput.isNotEmpty()) {
+                                            onSearchQuery("")
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(28.dp)
+                                            .testTag("maps_search_clear_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.clear_search_cd),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                                 IconButton(
                                     onClick = {
-                                        searchInput = ""
                                         focusManager.clearFocus()
-                                        onSearchQuery("")
+                                        onSearchQuery(searchInput)
+                                        isSearchBarExpanded = false
                                     },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .size(28.dp)
-                                        .testTag("maps_search_clear_button")
+                                        .testTag("maps_search_submit_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.clear_search_cd),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = Icons.Rounded.Directions,
+                                        contentDescription = stringResource(R.string.maps_search_cd),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onSearchQuery(searchInput)
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(28.dp)
-                                    .testTag("maps_search_submit_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Directions,
-                                    contentDescription = stringResource(R.string.maps_search_cd),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
+                        }
+
+                        // Quick 1-tap nearby route presets for drivers
+                        val quickPresets = listOf("Gasolinera", "Hospital", "Taller", "Estacionamiento")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            quickPresets.forEach { preset ->
+                                Surface(
+                                    onClick = {
+                                        searchInput = preset
+                                        focusManager.clearFocus()
+                                        onSearchQuery(preset)
+                                        isSearchBarExpanded = false
+                                    },
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = preset,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -608,13 +638,12 @@ fun GoogleMapsCard(
 
                 if (isOccluded) {
                     Box(modifier = viewportModifier)
-                } else if (hasPlayServices) {
-                    GoogleMapsSdkViewport(
+                } else {
+                    OpenStreetMapViewport(
                         mapsState = mapsState,
                         isDarkTheme = isDarkTheme,
                         isMaximized = isMaximized,
                         showOptions = showOptions,
-                        hasApiKeyConfigured = hasGoogleKey,
                         onBringToFront = onBringToFront,
                         onLongPressOptions = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -622,29 +651,12 @@ fun GoogleMapsCard(
                             currentOnOpenOptions()
                         },
                         onClearRoute = onClearRoute,
+                        onOpenNavigation = onOpenNavigation,
+                        onFollowGpsToggle = onFollowGpsToggle,
+                        onRefreshLocation = onRefreshLocation,
                         onGestureLockChanged = onGestureLockChanged,
                         modifier = viewportModifier
                     )
-                } else {
-                    Column(
-                        modifier = viewportModifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Map,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.maps_play_services_missing),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
                 }
             }
 
@@ -779,453 +791,6 @@ fun GoogleMapsCard(
                             cap = StrokeCap.Round
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GoogleMapsSdkViewport(
-    mapsState: CarMapsUiState,
-    isDarkTheme: Boolean,
-    isMaximized: Boolean,
-    showOptions: Boolean,
-    hasApiKeyConfigured: Boolean,
-    onBringToFront: () -> Unit,
-    onLongPressOptions: () -> Unit,
-    onClearRoute: () -> Unit,
-    onGestureLockChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    var isMapLoaded by remember { mutableStateOf(false) }
-    var isMapsInitialized by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        runCatching {
-            MapsInitializer.initialize(context)
-        }.onSuccess { result ->
-            isMapsInitialized = (result == ConnectionResult.SUCCESS)
-        }
-    }
-
-    val initialLat = mapsState.destinationLat ?: mapsState.latitude ?: 19.4326
-    val initialLon = mapsState.destinationLng ?: mapsState.longitude ?: -99.1332
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(
-            LatLng(initialLat, initialLon),
-            if (mapsState.latitude != null) 14.5f else 12f
-        )
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { onGestureLockChanged(false) }
-    }
-
-    LaunchedEffect(cameraPositionState.isMoving, cameraPositionState.cameraMoveStartedReason) {
-        val isUserPanning = cameraPositionState.isMoving &&
-            cameraPositionState.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE
-        if (isUserPanning) {
-            onBringToFront()
-        }
-        onGestureLockChanged(isUserPanning)
-    }
-
-    val routeLatLngs = remember(mapsState.routePoints) {
-        mapsState.routePoints.map { (lat, lon) -> LatLng(lat, lon) }
-    }
-
-    LaunchedEffect(
-        isMapLoaded,
-        isMapsInitialized,
-        mapsState.refreshNonce,
-        mapsState.destinationLat,
-        mapsState.destinationLng,
-        routeLatLngs.size
-    ) {
-        if (routeLatLngs.size >= 2) {
-            val bounds = LatLngBounds.Builder().apply {
-                routeLatLngs.forEach { include(it) }
-            }.build()
-            if (!isMapLoaded || !isMapsInitialized) {
-                cameraPositionState.position = CameraPosition.fromLatLngZoom(bounds.center, 12.5f)
-            } else {
-                val padPx = with(density) { 42.dp.roundToPx() }
-                runCatching {
-                    cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, padPx))
-                }.onFailure {
-                    runCatching {
-                        cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(bounds.center, 12.5f))
-                    }.onFailure {
-                        cameraPositionState.position = CameraPosition.fromLatLngZoom(bounds.center, 12.5f)
-                    }
-                }
-            }
-        } else {
-            val targetLat = mapsState.destinationLat ?: mapsState.latitude
-            val targetLon = mapsState.destinationLng ?: mapsState.longitude
-            if (targetLat != null && targetLon != null) {
-                val targetZoom = if (mapsState.destinationLat != null) 14.5f else 15.5f
-                val targetLatLng = LatLng(targetLat, targetLon)
-                if (!isMapLoaded || !isMapsInitialized) {
-                    cameraPositionState.position = CameraPosition.fromLatLngZoom(targetLatLng, targetZoom)
-                } else {
-                    runCatching {
-                        cameraPositionState.animate(
-                            CameraUpdateFactory.newLatLngZoom(targetLatLng, targetZoom)
-                        )
-                    }.onFailure {
-                        runCatching {
-                            cameraPositionState.move(
-                                CameraUpdateFactory.newLatLngZoom(targetLatLng, targetZoom)
-                            )
-                        }.onFailure {
-                            cameraPositionState.position = CameraPosition.fromLatLngZoom(targetLatLng, targetZoom)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    val mapStyleOptions = remember(isDarkTheme, mapsState.isSatellite) {
-        if (isDarkTheme && !mapsState.isSatellite) {
-            MapStyleOptions(DARK_AUTOMOTIVE_MAP_STYLE_JSON)
-        } else {
-            null
-        }
-    }
-
-    val mapProperties = remember(mapsState.isSatellite, mapStyleOptions) {
-        MapProperties(
-            mapType = if (mapsState.isSatellite) MapType.SATELLITE else MapType.NORMAL,
-            isBuildingEnabled = false,
-            isIndoorEnabled = false,
-            isTrafficEnabled = false,
-            mapStyleOptions = mapStyleOptions
-        )
-    }
-
-    val mapUiSettings = remember {
-        MapUiSettings(
-            zoomControlsEnabled = false,
-            compassEnabled = false,
-            myLocationButtonEnabled = false,
-            mapToolbarEnabled = false,
-            tiltGesturesEnabled = false
-        )
-    }
-
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val outerRouteColor = Color(0xFF0A243D).copy(alpha = 0.85f)
-    val innerRouteColor = if (isDarkTheme || mapsState.isSatellite) {
-        Color(0xFF38BDF8)
-    } else {
-        Color(0xFF0284C7)
-    }
-
-    Box(modifier = modifier) {
-        GoogleMap(
-            modifier = Modifier.fillMaxSize(),
-            cameraPositionState = cameraPositionState,
-            properties = mapProperties,
-            uiSettings = mapUiSettings,
-            onMapLoaded = { isMapLoaded = true },
-            onMapClick = { onBringToFront() },
-            onMapLongClick = { onLongPressOptions() }
-        ) {
-            if (routeLatLngs.size >= 2) {
-                Polyline(
-                    points = routeLatLngs,
-                    color = outerRouteColor,
-                    width = 18f,
-                    geodesic = false
-                )
-                Polyline(
-                    points = routeLatLngs,
-                    color = innerRouteColor,
-                    width = 10f,
-                    geodesic = false
-                )
-            }
-
-            val gpsLat = mapsState.latitude
-            val gpsLon = mapsState.longitude
-            if (gpsLat != null && gpsLon != null) {
-                val gpsLatLng = LatLng(gpsLat, gpsLon)
-                val gpsMarkerIcon = remember(isMapLoaded, isMapsInitialized) {
-                    if (isMapLoaded || isMapsInitialized) {
-                        runCatching {
-                            BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
-                        }.getOrNull()
-                    } else {
-                        null
-                    }
-                }
-                Circle(
-                    center = gpsLatLng,
-                    radius = 85.0,
-                    fillColor = primaryColor.copy(alpha = 0.22f),
-                    strokeColor = primaryColor,
-                    strokeWidth = 3f
-                )
-                Marker(
-                    state = rememberUpdatedMarkerState(position = gpsLatLng),
-                    title = stringResource(R.string.maps_gps_active),
-                    icon = gpsMarkerIcon
-                )
-            }
-
-            val destLat = mapsState.destinationLat
-            val destLon = mapsState.destinationLng
-            if (destLat != null && destLon != null) {
-                val destMarkerIcon = remember(isMapLoaded, isMapsInitialized) {
-                    if (isMapLoaded || isMapsInitialized) {
-                        runCatching {
-                            BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)
-                        }.getOrNull()
-                    } else {
-                        null
-                    }
-                }
-                Marker(
-                    state = rememberUpdatedMarkerState(position = LatLng(destLat, destLon)),
-                    title = mapsState.destinationLabel,
-                    icon = destMarkerIcon
-                )
-            }
-        }
-
-        MapViewportHudOverlay(
-            mapsState = mapsState,
-            isLoading = mapsState.isSearching || mapsState.isLoadingRoute,
-            isMaximized = isMaximized,
-            showOptions = showOptions,
-            hasApiKeyConfigured = hasApiKeyConfigured,
-            onClearRoute = onClearRoute,
-            onZoomIn = {
-                onBringToFront()
-                if (isMapLoaded && isMapsInitialized) {
-                    scope.launch {
-                        runCatching { cameraPositionState.animate(CameraUpdateFactory.zoomIn()) }
-                    }
-                }
-            },
-            onZoomOut = {
-                onBringToFront()
-                if (isMapLoaded && isMapsInitialized) {
-                    scope.launch {
-                        runCatching { cameraPositionState.animate(CameraUpdateFactory.zoomOut()) }
-                    }
-                }
-            }
-        )
-    }
-}
-
-private const val DARK_AUTOMOTIVE_MAP_STYLE_JSON = """
-[
-  {"elementType":"geometry","stylers":[{"color":"#121821"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#8fa3ba"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#0b1017"}]},
-  {"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#cbd5e1"}]},
-  {"feature":"poi","elementType":"labels.text.fill","stylers":[{"color":"#64748b"}]},
-  {"feature":"poi.park","elementType":"geometry","stylers":[{"color":"#132421"}]},
-  {"feature":"road","elementType":"geometry","stylers":[{"color":"#243040"}]},
-  {"feature":"road","elementType":"geometry.stroke","stylers":[{"color":"#141c27"}]},
-  {"feature":"road.highway","elementType":"geometry","stylers":[{"color":"#334155"}]},
-  {"feature":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#0f172a"}]},
-  {"feature":"water","elementType":"geometry","stylers":[{"color":"#0b192c"}]},
-  {"feature":"water","elementType":"labels.text.fill","stylers":[{"color":"#475569"}]}
-]
-"""
-
-@Composable
-private fun BoxScope.MapViewportHudOverlay(
-    mapsState: CarMapsUiState,
-    isLoading: Boolean,
-    isMaximized: Boolean,
-    showOptions: Boolean,
-    hasApiKeyConfigured: Boolean,
-    onClearRoute: () -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit
-) {
-    if (isLoading) {
-        LinearProgressIndicator(
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .align(Alignment.TopCenter)
-        )
-    }
-
-    if (!hasApiKeyConfigured) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp)
-                .testTag("maps_api_key_badge")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Key,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = stringResource(R.string.maps_api_key_missing),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
-    }
-
-    val destName = mapsState.destinationLabel
-    if (destName != null) {
-        val routeSummary = remember(
-            mapsState.routeDistanceMeters,
-            mapsState.routeDurationSeconds
-        ) {
-            val d = mapsState.routeDistanceMeters
-            val t = mapsState.routeDurationSeconds
-            if (d != null && t != null) MapTileRepository.formatRouteSummary(d, t) else null
-        }
-        val subStatus = when {
-            routeSummary != null -> routeSummary
-            mapsState.isLoadingRoute -> stringResource(R.string.maps_route_loading)
-            mapsState.latitude == null || mapsState.longitude == null ->
-                stringResource(R.string.maps_route_hint_no_gps)
-            mapsState.routeFailed -> stringResource(R.string.maps_route_unavailable)
-            else -> null
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(
-                1.dp,
-                if (routeSummary != null) Color(0xFF38BDF8) else MaterialTheme.colorScheme.secondary
-            ),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(10.dp)
-                .testTag("maps_route_summary_pill")
-        ) {
-            Row(
-                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = if (routeSummary != null) Icons.Rounded.Directions else Icons.Rounded.Place,
-                    contentDescription = null,
-                    tint = if (routeSummary != null) Color(0xFF38BDF8) else MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = destName,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (subStatus != null) {
-                        Text(
-                            text = subStatus,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (mapsState.routeFailed) {
-                                MaterialTheme.colorScheme.error
-                            } else if (routeSummary != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                val clearRouteDesc = stringResource(R.string.maps_clear_route_cd)
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClearRoute)
-                        .semantics { contentDescription = clearRouteDesc }
-                        .testTag("maps_clear_route_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = clearRouteDesc,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-    }
-
-    if (showOptions) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Surface(
-                onClick = onZoomIn,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(if (isMaximized) 42.dp else 36.dp)
-                    .testTag("maps_zoom_in_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.maps_zoom_in_cd),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Surface(
-                onClick = onZoomOut,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(if (isMaximized) 42.dp else 36.dp)
-                    .testTag("maps_zoom_out_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Remove,
-                        contentDescription = stringResource(R.string.maps_zoom_out_cd),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }

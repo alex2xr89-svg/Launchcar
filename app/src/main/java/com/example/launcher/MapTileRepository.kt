@@ -25,30 +25,40 @@ data class MapRouteResult(
 
 class MapTileRepository {
 
-    suspend fun searchPlace(query: String): MapSearchResult? {
+    suspend fun searchPlace(
+        query: String,
+        nearLat: Double? = null,
+        nearLon: Double? = null
+    ): MapSearchResult? {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return null
 
         return withContext(Dispatchers.IO) {
-            if (isGoogleMapsApiKeyConfigured()) {
-                val googleResult = searchPlaceWithGoogle(trimmed, BuildConfig.MAPS_API_KEY)
-                if (googleResult != null) return@withContext googleResult
-            }
-            searchPlaceWithNominatim(trimmed)
+            searchPlaceWithNominatim(trimmed, nearLat, nearLon)
         }
     }
 
-    private fun searchPlaceWithGoogle(query: String, apiKey: String): MapSearchResult? {
-        val encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-        val encodedKey = URLEncoder.encode(apiKey.trim(), StandardCharsets.UTF_8.name())
-        val urlStr = "https://maps.googleapis.com/maps/api/geocode/json?address=$encodedQuery&language=es&key=$encodedKey"
-        val body = fetchText(urlStr) ?: return null
-        return parseGoogleGeocodingJson(body)
-    }
-
-    private fun searchPlaceWithNominatim(query: String): MapSearchResult? {
+    private fun searchPlaceWithNominatim(
+        query: String,
+        nearLat: Double? = null,
+        nearLon: Double? = null
+    ): MapSearchResult? {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-        val urlStr = "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=1&accept-language=es"
+        val biasQuery = if (nearLat != null && nearLon != null) {
+            val left = nearLon - 0.35
+            val right = nearLon + 0.35
+            val top = nearLat + 0.35
+            val bottom = nearLat - 0.35
+            String.format(
+                java.util.Locale.US,
+                "&viewbox=%.5f,%.5f,%.5f,%.5f&bounded=0",
+                left, top, right, bottom
+            )
+        } else {
+            ""
+        }
+        val urlStr =
+            "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=1&accept-language=es$biasQuery"
         val body = fetchText(urlStr) ?: return null
         return parseNominatimFirstResult(body)
     }
@@ -59,40 +69,16 @@ class MapTileRepository {
         endLat: Double,
         endLon: Double
     ): MapRouteResult? = withContext(Dispatchers.IO) {
-        if (isGoogleMapsApiKeyConfigured()) {
-            val googleRoute = fetchRouteWithGoogleDirections(
-                startLat = startLat,
-                startLon = startLon,
-                endLat = endLat,
-                endLon = endLon,
-                apiKey = BuildConfig.MAPS_API_KEY
-            )
-            if (googleRoute != null) return@withContext googleRoute
-        }
-        fetchRouteWithOsrm(startLat, startLon, endLat, endLon)
-    }
-
-    private fun fetchRouteWithGoogleDirections(
-        startLat: Double,
-        startLon: Double,
-        endLat: Double,
-        endLon: Double,
-        apiKey: String
-    ): MapRouteResult? {
-        val origin = String.format(java.util.Locale.US, "%.6f,%.6f", startLat, startLon)
-        val destination = String.format(java.util.Locale.US, "%.6f,%.6f", endLat, endLon)
-        val encodedKey = URLEncoder.encode(apiKey.trim(), StandardCharsets.UTF_8.name())
-        val urlStr =
-            "https://maps.googleapis.com/maps/api/directions/json?origin=$origin&destination=$destination&mode=driving&language=es&key=$encodedKey"
-        val body = fetchText(urlStr) ?: return null
-        return parseGoogleDirectionsJson(body)
+        fetchRouteWithOsrm(startLat, startLon, endLat, endLon, overview = "full")
+            ?: fetchRouteWithOsrm(startLat, startLon, endLat, endLon, overview = "simplified")
     }
 
     private fun fetchRouteWithOsrm(
         startLat: Double,
         startLon: Double,
         endLat: Double,
-        endLon: Double
+        endLon: Double,
+        overview: String = "simplified"
     ): MapRouteResult? {
         val coords = String.format(
             java.util.Locale.US,
@@ -102,7 +88,7 @@ class MapTileRepository {
             endLon,
             endLat
         )
-        val urlStr = "https://router.project-osrm.org/route/v1/driving/$coords?overview=simplified&geometries=geojson"
+        val urlStr = "https://router.project-osrm.org/route/v1/driving/$coords?overview=$overview&geometries=geojson"
         val body = fetchText(urlStr) ?: return null
         return parseOsrmRouteJson(body)
     }

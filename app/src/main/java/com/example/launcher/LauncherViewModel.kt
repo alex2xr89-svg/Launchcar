@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
@@ -22,11 +23,16 @@ import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
 import com.example.ui.theme.MusicVisualizerStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,6 +93,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val photoRepository = PhotoRepository(appContext)
     private val companionBridgeRepository = CompanionBridgeRepository(appContext)
     private val preferences = LauncherPreferences(appContext)
+    private val voiceAssistantRepository = VeloVoiceAssistantRepository()
+    private val offlineSpanishPackManager = OfflineSpanishPackManager(appContext)
+    private val voiceSpeechManager = VoiceSpeechManager(
+        context = appContext,
+        onFinalTranscript = { spokenText ->
+            submitVoiceCommand(spokenText)
+        },
+        onWakeWordDetected = { command ->
+            handleWakeWordTriggered(command)
+        },
+        onTtsReady = { ttsEngine ->
+            offlineSpanishPackManager.checkSpanishPacks(ttsEngine)
+        }
+    )
+    private val _voiceState = MutableStateFlow(
+        VoiceAssistantUiState(
+            hasMicPermission = VoicePermissionHelper.hasMicPermission(appContext),
+            isSpeechAvailable = voiceSpeechManager.state.value.isAvailable
+        )
+    )
+    val voiceState: StateFlow<VoiceAssistantUiState> = _voiceState.asStateFlow()
+    private val _voiceNavEvents = MutableSharedFlow<VoiceNavigationEvent>(extraBufferCapacity = 4)
+    val voiceNavEvents: SharedFlow<VoiceNavigationEvent> = _voiceNavEvents.asSharedFlow()
+    private var voiceJob: Job? = null
+    private var voiceEntrySeq = 0L
 
     private val installedAppsFlow = MutableStateFlow<List<AppEntry>>(emptyList())
     private val recentPackagesFlow = MutableStateFlow<List<String>>(emptyList())
@@ -154,6 +185,50 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         refreshApps()
         refreshWeather()
+        viewModelScope.launch {
+            voiceSpeechManager.state.collect { speech ->
+                _voiceState.update { current ->
+                    current.copy(
+                        isListening = speech.isListening,
+                        isWakeWordActive = speech.isWakeWordActive,
+                        isSpeaking = speech.isSpeaking,
+                        isSpeechAvailable = speech.isAvailable,
+                        partialTranscript = speech.partialTranscript,
+                        rmsDb = speech.rmsDb,
+                        errorMessage = speech.lastError ?: current.errorMessage
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            offlineSpanishPackManager.state.collect { packs ->
+                _voiceState.update { current ->
+                    current.copy(spanishPacks = packs)
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { Triple(it.assistantName, it.assistantWakeWordEnabled, it.assistantOfflineOnly) }
+                .distinctUntilChanged()
+                .collect { (name, wakeEnabled, offlineOnly) ->
+                    val hasMic = VoicePermissionHelper.hasMicPermission(appContext)
+                    _voiceState.update {
+                        it.copy(
+                            assistantName = name,
+                            wakeWordEnabled = wakeEnabled,
+                            offlineOnly = offlineOnly,
+                            hasMicPermission = hasMic
+                        )
+                    }
+                    voiceSpeechManager.setPreferOffline(offlineOnly)
+                    voiceSpeechManager.configureWakeWord(
+                        name = name,
+                        enabled = wakeEnabled,
+                        hasMicPermission = hasMic
+                    )
+                }
+        }
         viewModelScope.launch {
             val snapshot = preferences.getSnapshot()
             val currentEq = equalizerRepository.eqState.value
@@ -387,7 +462,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         hasLocationPermission = true,
                         latitude = remote.latitude,
                         longitude = remote.longitude,
-                        gpsSource = sourceTag
+                        gpsSource = sourceTag,
+                        speedKmh = remote.speedKmh,
+                        accuracyMeters = remote.accuracyMeters
                     )
                 }
                 maybeAutoRefreshActiveRoute(remote.latitude, remote.longitude)
@@ -550,6 +627,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val memMb = computeUsedMemoryMb()
         val audio = repository.getAudioSnapshot()
         mediaRepository.refreshAll()
+        VeloMediaNotificationListener.syncActiveNotificationsNow()
         companionBridgeRepository.refreshAdapterAndDevices()
         systemTelemetryFlow.update {
             it.copy(
@@ -559,6 +637,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 audio = audio
             )
         }
+    }
+
+    fun refreshNotificationsNow() {
+        mediaRepository.refreshAll()
+        VeloMediaNotificationListener.syncActiveNotificationsNow()
     }
 
     private fun refreshSystemTelemetry() {
@@ -920,7 +1003,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         mapSearchJob = viewModelScope.launch {
-            val found = mapTileRepository.searchPlace(trimmed)
+            val originSnap = mapsStateFlow.value
+            val found = mapTileRepository.searchPlace(
+                query = trimmed,
+                nearLat = originSnap.latitude,
+                nearLon = originSnap.longitude
+            )
             mapsStateFlow.update { current ->
                 if (found != null) {
                     current.copy(
@@ -1043,6 +1131,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setMapsFollowGps(following: Boolean) {
+        mapsStateFlow.update {
+            it.copy(isFollowingGps = following)
+        }
+    }
+
     fun refreshMapsLocation() {
         val gpsMode = _uiState.value.settings.gpsSourceMode
         val remoteGps = companionBridgeRepository.remoteGps.value
@@ -1058,6 +1152,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     latitude = remoteGps.latitude,
                     longitude = remoteGps.longitude,
                     gpsSource = src,
+                    speedKmh = remoteGps.speedKmh,
+                    accuracyMeters = remoteGps.accuracyMeters,
+                    isFollowingGps = true,
                     refreshNonce = it.refreshNonce + 1
                 )
             }
@@ -1073,6 +1170,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 latitude = lastKnown?.first ?: it.latitude,
                 longitude = lastKnown?.second ?: it.longitude,
                 gpsSource = if (lastKnown != null && it.gpsSource == GpsActiveSource.NONE) GpsActiveSource.CAR_LOCAL else it.gpsSource,
+                isFollowingGps = true,
                 refreshNonce = it.refreshNonce + 1
             )
         }
@@ -1159,7 +1257,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     hasLocationPermission = true,
                     latitude = sample.latitude,
                     longitude = sample.longitude,
-                    gpsSource = GpsActiveSource.CAR_LOCAL
+                    gpsSource = GpsActiveSource.CAR_LOCAL,
+                    speedKmh = sample.speedKmh,
+                    bearingDegrees = sample.bearingDegrees ?: current.bearingDegrees,
+                    accuracyMeters = sample.accuracyMeters
                 )
             }
             maybeAutoRefreshActiveRoute(sample.latitude, sample.longitude)
@@ -1843,8 +1944,370 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
     }
 
+    fun openVoiceAssistant(autoStartListening: Boolean = false) {
+        val hasMic = VoicePermissionHelper.hasMicPermission(appContext)
+        _voiceState.update {
+            it.copy(
+                isOpen = true,
+                hasMicPermission = hasMic,
+                errorMessage = null
+            )
+        }
+        if (autoStartListening && hasMic) {
+            voiceSpeechManager.startListening()
+        }
+    }
+
+    fun closeVoiceAssistant() {
+        voiceSpeechManager.stopListening()
+        voiceSpeechManager.stopSpeaking()
+        _voiceState.update { it.copy(isOpen = false, isListening = false, rmsDb = 0f) }
+    }
+
+    fun onVoiceForegroundChanged(isForeground: Boolean) {
+        if (isForeground) {
+            val hasMic = VoicePermissionHelper.hasMicPermission(appContext)
+            _voiceState.update { it.copy(hasMicPermission = hasMic) }
+            voiceSpeechManager.configureWakeWord(
+                name = _voiceState.value.assistantName,
+                enabled = _voiceState.value.wakeWordEnabled,
+                hasMicPermission = hasMic
+            )
+            offlineSpanishPackManager.updateTtsAvailability(voiceSpeechManager.getTtsEngine())
+        }
+        voiceSpeechManager.setForegroundActive(isForeground)
+    }
+
+    fun checkSpanishVoicePacks() {
+        offlineSpanishPackManager.checkSpanishPacks(voiceSpeechManager.getTtsEngine())
+    }
+
+    fun downloadSpanishSttPack() {
+        offlineSpanishPackManager.downloadSpanishSttPack()
+    }
+
+    fun installSpanishTtsPack() {
+        offlineSpanishPackManager.installSpanishTtsData()
+    }
+
+    fun openVoiceInputSettings() {
+        offlineSpanishPackManager.openVoiceInputSettings()
+    }
+
+    fun setAssistantName(name: String) {
+        val clean = WakeWordMatcher.sanitizeName(name)
+        viewModelScope.launch {
+            preferences.setAssistantName(clean)
+        }
+    }
+
+    fun setAssistantWakeWordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAssistantWakeWordEnabled(enabled)
+        }
+    }
+
+    fun setAssistantOfflineOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAssistantOfflineOnly(enabled)
+        }
+    }
+
+    private fun handleWakeWordTriggered(command: String) {
+        if (command.isNotBlank()) {
+            submitVoiceCommand(command)
+            return
+        }
+        openVoiceAssistant(autoStartListening = false)
+        val hasMic = VoicePermissionHelper.hasMicPermission(appContext)
+        if (!hasMic) return
+        if (_voiceState.value.ttsEnabled) {
+            voiceSpeechManager.speak("¿Dime?") {
+                voiceSpeechManager.startListening()
+            }
+        } else {
+            voiceSpeechManager.startListening()
+        }
+    }
+
+    fun updateVoiceMicPermission(granted: Boolean) {
+        _voiceState.update {
+            it.copy(
+                hasMicPermission = granted,
+                errorMessage = if (granted) null else it.errorMessage
+            )
+        }
+        voiceSpeechManager.configureWakeWord(
+            name = _voiceState.value.assistantName,
+            enabled = _voiceState.value.wakeWordEnabled,
+            hasMicPermission = granted
+        )
+    }
+
+    fun startVoiceListening() {
+        val hasMic = VoicePermissionHelper.hasMicPermission(appContext)
+        _voiceState.update { it.copy(hasMicPermission = hasMic, errorMessage = null) }
+        if (!hasMic) {
+            return
+        }
+        voiceSpeechManager.clearError()
+        voiceSpeechManager.startListening()
+    }
+
+    fun stopVoiceListening() {
+        voiceSpeechManager.stopListening()
+    }
+
+    fun toggleVoiceTts() {
+        val next = !_voiceState.value.ttsEnabled
+        if (!next) {
+            voiceSpeechManager.stopSpeaking()
+        }
+        _voiceState.update { it.copy(ttsEnabled = next) }
+    }
+
+    fun clearVoiceConversation() {
+        voiceAssistantRepository.clearHistory()
+        voiceSpeechManager.stopSpeaking()
+        _voiceState.update { it.copy(history = emptyList(), errorMessage = null) }
+    }
+
+    fun clearVoiceError() {
+        voiceSpeechManager.clearError()
+        _voiceState.update { it.copy(errorMessage = null) }
+    }
+
+    fun submitVoiceCommand(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return
+        voiceSpeechManager.stopListening()
+        voiceSpeechManager.stopSpeaking()
+        voiceSpeechManager.setThinking(true)
+        voiceJob?.cancel()
+        voiceJob = viewModelScope.launch {
+            _voiceState.update {
+                it.copy(
+                    isOpen = true,
+                    isThinking = true,
+                    partialTranscript = "",
+                    errorMessage = null
+                )
+            }
+            val currentSnapshot = _uiState.value
+            val forceOffline = _voiceState.value.offlineOnly
+            val hasInternet = LocalVoiceCommandParser.isInternetAvailable(appContext)
+
+            if (forceOffline || !hasInternet) {
+                val localPlan = LocalVoiceCommandParser.parse(trimmed, currentSnapshot)
+                voiceSpeechManager.setThinking(false)
+                if (localPlan != null) {
+                    applyVoicePlan(trimmed, localPlan, isLocalOffline = true)
+                } else {
+                    val msg = if (forceOffline) {
+                        "Modo local activo: solo puedo ejecutar órdenes del estéreo y consultas del tablero sin internet."
+                    } else {
+                        "Sin conexión a internet. Puedo ejecutar órdenes directas como cambiar color, música, volumen, mapas o ecualizador."
+                    }
+                    appendVoiceError(trimmed, msg)
+                }
+                return@launch
+            }
+
+            try {
+                val contextSnapshot = VoiceCommandContextBuilder.build(currentSnapshot)
+                val plan = voiceAssistantRepository.interpretCommand(
+                    userText = trimmed,
+                    dashboardContext = contextSnapshot,
+                    assistantName = _voiceState.value.assistantName
+                )
+                voiceSpeechManager.setThinking(false)
+                applyVoicePlan(trimmed, plan, isLocalOffline = false)
+            } catch (e: TimeoutCancellationException) {
+                voiceSpeechManager.setThinking(false)
+                val localFallback = LocalVoiceCommandParser.parse(trimmed, _uiState.value)
+                if (localFallback != null) {
+                    applyVoicePlan(trimmed, localFallback, isLocalOffline = true)
+                } else {
+                    Log.e("VeloVoiceAI", "Voice command timed out", e)
+                    appendVoiceError(trimmed, "El asistente tardó demasiado en responder. Intenta de nuevo.")
+                }
+            } catch (e: CancellationException) {
+                voiceSpeechManager.setThinking(false)
+                throw e
+            } catch (e: Exception) {
+                voiceSpeechManager.setThinking(false)
+                val localFallback = LocalVoiceCommandParser.parse(trimmed, _uiState.value)
+                if (localFallback != null) {
+                    Log.w("VeloVoiceAI", "Falling back to local parser after cloud error", e)
+                    applyVoicePlan(trimmed, localFallback, isLocalOffline = true)
+                } else {
+                    Log.e("VeloVoiceAI", "Voice command failed", e)
+                    val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: "No se pudo conectar con el asistente IA."
+                    appendVoiceError(trimmed, msg)
+                }
+            }
+        }
+    }
+
+    private fun applyVoicePlan(
+        userText: String,
+        plan: VoiceAssistantPlan,
+        isLocalOffline: Boolean
+    ) {
+        val executedLabels = plan.actions.mapNotNull { action ->
+            executeVoiceAction(action)
+        }
+        val entry = VoiceChatEntry(
+            id = ++voiceEntrySeq,
+            userText = userText,
+            assistantReply = plan.reply,
+            executedLabels = executedLabels,
+            isLocalOffline = isLocalOffline
+        )
+        _voiceState.update { current ->
+            current.copy(
+                isThinking = false,
+                history = (current.history + entry).takeLast(12)
+            )
+        }
+        if (_voiceState.value.ttsEnabled) {
+            voiceSpeechManager.speak(plan.reply)
+        }
+    }
+
+    private fun appendVoiceError(userText: String, errorMsg: String) {
+        val entry = VoiceChatEntry(
+            id = ++voiceEntrySeq,
+            userText = userText,
+            assistantReply = errorMsg,
+            isError = true
+        )
+        _voiceState.update { current ->
+            current.copy(
+                isThinking = false,
+                errorMessage = errorMsg,
+                history = (current.history + entry).takeLast(12)
+            )
+        }
+    }
+
+    private fun executeVoiceAction(action: VoiceAction): String? {
+        val label = action.summary.ifBlank { null }
+        when (action.type) {
+            "play_pause" -> dispatchMediaPlayPause()
+            "next" -> dispatchMediaNext()
+            "prev" -> dispatchMediaPrevious()
+            "rewind_10" -> mediaRewind10()
+            "forward_10" -> mediaForward10()
+            "load_lyrics" -> loadLyricsForCurrentTrack(forceRefresh = true)
+            "open_music" -> launchMusicApp()
+            "volume_up" -> volumeUp()
+            "volume_down" -> volumeDown()
+            "toggle_mute" -> toggleMute()
+            "search_maps" -> if (action.value.isNotBlank()) {
+                searchOnMaps(action.value)
+                _voiceNavEvents.tryEmit(VoiceNavigationEvent.GoHome)
+            }
+            "clear_map_route" -> clearMapRoute()
+            "toggle_map_layer" -> toggleMapsLayer()
+            "center_map" -> refreshMapsLocation()
+            "open_navigation" -> openExternalNavigation()
+            "reset_trip" -> resetTripOdometer()
+            "set_odometer_mode" -> VoiceCardMapper.parseOdometerMode(action.value)?.let {
+                setOdometerDisplayMode(it)
+            }
+            "set_odometer_bg" -> VoiceCardMapper.parseOdometerBg(action.value)?.let {
+                setOdometerBackgroundStyle(it)
+            }
+            "set_theme" -> VoiceCardMapper.parseTheme(action.value)?.let {
+                setThemeMode(it)
+            }
+            "set_accent" -> VoiceCardMapper.parseAccent(action.value)?.let {
+                setAccentStyle(it)
+            }
+            "set_background" -> VoiceCardMapper.parseBackground(action.value)?.let {
+                setBackgroundStyle(it)
+            }
+            "set_visualizer" -> VoiceCardMapper.parseVisualizer(action.value)?.let {
+                setMusicVisualizerStyle(it)
+            }
+            "set_card_opacity" -> action.value.toFloatOrNull()?.let { pct ->
+                val clamped = if (pct > 1f) (pct / 100f) else pct
+                setCardOpacity(clamped.coerceIn(0f, 1f), persist = true)
+            }
+            "set_ui_scale" -> action.value.toFloatOrNull()?.let { pct ->
+                val clamped = if (pct > 2f) (pct / 100f) else pct
+                setUiScale(clamped.coerceIn(0.55f, 1.25f))
+            }
+            "set_clock_24h" -> setUse24HourClock(
+                action.value.equals("true", ignoreCase = true) || action.value == "1"
+            )
+            "set_show_icons" -> setShowIcons(
+                action.value.equals("true", ignoreCase = true) || action.value == "1"
+            )
+            "show_card" -> VoiceCardMapper.parseCard(action.value)?.let {
+                setCardVisible(it, true)
+            }
+            "hide_card" -> VoiceCardMapper.parseCard(action.value)?.let {
+                setCardVisible(it, false)
+            }
+            "reset_cards" -> resetAllCardsAndLayouts()
+            "set_eq_enabled" -> {
+                val enabled = action.value.equals("true", ignoreCase = true) || action.value == "1"
+                equalizerRepository.setEnabled(enabled)
+                persistEqualizerConfig()
+            }
+            "set_eq_preset" -> VoiceCardMapper.parseEqPreset(action.value)?.let {
+                selectEqualizerPreset(it)
+            }
+            "set_eq_bass" -> action.value.toIntOrNull()?.let { boost ->
+                setEqualizerBassBoost(boost.coerceIn(0, 100), persist = true)
+            }
+            "next_photo" -> advancePhoto()
+            "toggle_photos_paused" -> togglePhotosPaused()
+            "set_photo_interval" -> action.value.toIntOrNull()?.let { secs ->
+                setPhotoIntervalSeconds(secs.coerceAtLeast(3))
+            }
+            "open_settings" -> _voiceNavEvents.tryEmit(VoiceNavigationEvent.OpenSettings)
+            "close_settings" -> _voiceNavEvents.tryEmit(VoiceNavigationEvent.CloseSettings)
+            "open_drawer" -> _voiceNavEvents.tryEmit(VoiceNavigationEvent.OpenDrawer)
+            "go_home" -> _voiceNavEvents.tryEmit(VoiceNavigationEvent.GoHome)
+            "open_messages" -> _voiceNavEvents.tryEmit(VoiceNavigationEvent.OpenMessages)
+            "clear_notifications" -> clearChatNotifications()
+            "read_notifications" -> Unit
+            "search_apps" -> {
+                updateSearchQuery(action.value)
+                _voiceNavEvents.tryEmit(VoiceNavigationEvent.OpenDrawer)
+            }
+            "launch_app" -> {
+                val target = AppEntry.normalizeText(action.value)
+                if (target.isNotBlank()) {
+                    val match = _uiState.value.allVisibleApps.firstOrNull {
+                        it.packageName.equals(action.value, ignoreCase = true) ||
+                            it.normalizedLabel == target ||
+                            it.normalizedLabel.contains(target)
+                    }
+                    if (match != null) {
+                        launchApp(match)
+                    }
+                }
+            }
+            "launch_android_auto" -> launchAndroidAuto()
+            "open_dialer" -> launchDialer()
+            "open_camera" -> launchCamera()
+            "open_bluetooth_settings" -> openBluetoothSettings()
+            "refresh_weather" -> refreshWeather()
+            else -> return null
+        }
+        return label
+    }
+
     override fun onCleared() {
         super.onCleared()
+        voiceJob?.cancel()
+        offlineSpanishPackManager.release()
+        voiceSpeechManager.release()
         mediaRepository.release()
         locationRepository.release()
         equalizerRepository.release()

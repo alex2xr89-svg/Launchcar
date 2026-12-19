@@ -92,7 +92,10 @@ data class LauncherSettingsState(
     val companionRole: CompanionDeviceRole = CompanionDeviceRole.CAR_RECEIVER,
     val companionWifiHost: String = "",
     val companionBtAddress: String = "",
-    val gpsSourceMode: GpsSourceMode = GpsSourceMode.PHONE_PRIORITY
+    val gpsSourceMode: GpsSourceMode = GpsSourceMode.PHONE_PRIORITY,
+    val assistantName: String = WakeWordMatcher.DEFAULT_NAME,
+    val assistantWakeWordEnabled: Boolean = false,
+    val assistantOfflineOnly: Boolean = false
 ) {
     fun isCardVisible(card: DashboardCard): Boolean = when (card) {
         DashboardCard.PLAYER -> showPlayerCard
@@ -209,6 +212,9 @@ class LauncherPreferences(private val context: Context) {
         val COMPANION_WIFI_HOST = stringPreferencesKey("companion_wifi_host")
         val COMPANION_BT_ADDRESS = stringPreferencesKey("companion_bt_address")
         val GPS_SOURCE_MODE = stringPreferencesKey("gps_source_mode")
+        val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
+        val ASSISTANT_WAKE_WORD_ENABLED = booleanPreferencesKey("assistant_wake_word_enabled")
+        val ASSISTANT_OFFLINE_ONLY = booleanPreferencesKey("assistant_offline_only")
     }
 
     val settingsFlow: Flow<LauncherSettingsState> = context.veloDataStore.data.map { prefs ->
@@ -471,7 +477,10 @@ class LauncherPreferences(private val context: Context) {
             companionRole = CompanionDeviceRole.fromKey(prefs[Keys.COMPANION_ROLE]),
             companionWifiHost = prefs[Keys.COMPANION_WIFI_HOST].orEmpty(),
             companionBtAddress = prefs[Keys.COMPANION_BT_ADDRESS].orEmpty(),
-            gpsSourceMode = GpsSourceMode.fromKey(prefs[Keys.GPS_SOURCE_MODE])
+            gpsSourceMode = GpsSourceMode.fromKey(prefs[Keys.GPS_SOURCE_MODE]),
+            assistantName = WakeWordMatcher.sanitizeName(prefs[Keys.ASSISTANT_NAME].orEmpty()),
+            assistantWakeWordEnabled = prefs[Keys.ASSISTANT_WAKE_WORD_ENABLED] ?: false,
+            assistantOfflineOnly = prefs[Keys.ASSISTANT_OFFLINE_ONLY] ?: false
         )
     }
 
@@ -894,5 +903,18 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setGpsSourceMode(mode: GpsSourceMode) {
         context.veloDataStore.edit { it[Keys.GPS_SOURCE_MODE] = mode.key }
+    }
+
+    suspend fun setAssistantName(name: String) {
+        val clean = WakeWordMatcher.sanitizeName(name)
+        context.veloDataStore.edit { it[Keys.ASSISTANT_NAME] = clean }
+    }
+
+    suspend fun setAssistantWakeWordEnabled(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.ASSISTANT_WAKE_WORD_ENABLED] = enabled }
+    }
+
+    suspend fun setAssistantOfflineOnly(enabled: Boolean) {
+        context.veloDataStore.edit { it[Keys.ASSISTANT_OFFLINE_ONLY] = enabled }
     }
 }

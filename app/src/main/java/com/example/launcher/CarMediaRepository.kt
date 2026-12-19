@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -156,6 +157,10 @@ class CarMediaRepository(private val context: Context) {
     }
 
     fun isNotificationAccessEnabled(): Boolean {
+        val viaCompat = runCatching {
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        }.getOrDefault(false)
+        if (viaCompat) return true
         val enabled = Settings.Secure.getString(
             context.contentResolver,
             "enabled_notification_listeners"
@@ -208,8 +213,10 @@ class CarMediaRepository(private val context: Context) {
             return
         }
 
-        runCatching {
-            android.service.notification.NotificationListenerService.requestRebind(listenerComponent)
+        if (!VeloMediaNotificationListener.isConnected) {
+            runCatching {
+                android.service.notification.NotificationListenerService.requestRebind(listenerComponent)
+            }
         }
 
         registerSessionListenerIfNeeded()

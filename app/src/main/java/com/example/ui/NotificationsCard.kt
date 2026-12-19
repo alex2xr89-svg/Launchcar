@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -110,6 +111,7 @@ fun NotificationsCard(
     onClearAll: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenChatApp: (ChatAppType) -> Boolean,
+    onRefreshNotifications: () -> Unit = {},
     onStartMove: () -> Unit,
     onDragMove: (Float, Float) -> Unit,
     onEndMove: () -> Unit,
@@ -388,6 +390,24 @@ fun NotificationsCard(
                             CardOptionsDoneChip(
                                 onClick = { currentOnCloseOptions() },
                                 modifier = Modifier.testTag("notifications_options_done_button")
+                            )
+                        }
+                    } else if (hasLocalNotificationAccess) {
+                        IconButton(
+                            onClick = {
+                                currentOnBringToFront()
+                                onRefreshNotifications()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size((32f * scale).dp.coerceAtLeast(30.dp))
+                                .testTag("notifications_refresh_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.notifications_refresh_cd),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size((16f * scale).dp.coerceAtLeast(15.dp))
                             )
                         }
                     }

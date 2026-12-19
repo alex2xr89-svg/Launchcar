@@ -48,8 +48,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.Manifest
 import com.example.launcher.AppEntry
 import com.example.launcher.LauncherViewModel
+import com.example.launcher.VoiceNavigationEvent
+import com.example.launcher.configureAppCheck
 import com.example.ui.AppActionSheet
 import com.example.ui.AppDrawerScreen
 import com.example.ui.BottomTaskbar
@@ -58,6 +61,7 @@ import com.example.ui.CarMessagesInboxOverlay
 import com.example.ui.CardTransparencyQuickBar
 import com.example.ui.HomeScreen
 import com.example.ui.SettingsScreen
+import com.example.ui.VoiceAssistantOverlay
 import com.example.ui.theme.LauncherThemeMode
 import com.example.ui.theme.VeloLauncherTheme
 import kotlinx.coroutines.delay
@@ -70,6 +74,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure Firebase App Check with launch intent before any UI, ViewModels, or Firebase calls
+        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
@@ -138,11 +144,13 @@ class MainActivity : ComponentActivity() {
         hideSystemStatusBar()
         viewModel.refreshDefaultHomeStatus()
         viewModel.startGpsSpeedTracking()
+        viewModel.onVoiceForegroundChanged(true)
     }
 
     override fun onPause() {
         super.onPause()
         viewModel.stopGpsSpeedTracking()
+        viewModel.onVoiceForegroundChanged(false)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -165,6 +173,7 @@ private fun VeloLauncherRoot(
     homeTrigger: Int
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -182,10 +191,62 @@ private fun VeloLauncherRoot(
         viewModel.refreshDefaultHomeStatus()
     }
 
+    val micPermissionDeniedMsg = stringResource(R.string.voice_ai_permission_denied)
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.updateVoiceMicPermission(granted)
+        if (granted) {
+            viewModel.startVoiceListening()
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(micPermissionDeniedMsg)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.voiceNavEvents.collect { event ->
+            when (event) {
+                VoiceNavigationEvent.OpenSettings -> {
+                    showMessagesOverlay = false
+                    showTransparencyBar = false
+                    showSettings = true
+                }
+                VoiceNavigationEvent.CloseSettings -> showSettings = false
+                VoiceNavigationEvent.OpenDrawer -> {
+                    showSettings = false
+                    showMessagesOverlay = false
+                    showTransparencyBar = false
+                    if (pagerState.currentPage != 1) {
+                        pagerState.animateScrollToPage(1)
+                    }
+                }
+                VoiceNavigationEvent.GoHome -> {
+                    showSettings = false
+                    showMessagesOverlay = false
+                    showTransparencyBar = false
+                    if (pagerState.currentPage != 0) {
+                        pagerState.animateScrollToPage(0)
+                    }
+                }
+                VoiceNavigationEvent.OpenMessages -> {
+                    showSettings = false
+                    showTransparencyBar = false
+                    if (pagerState.currentPage != 0) {
+                        pagerState.animateScrollToPage(0)
+                    }
+                    showMessagesOverlay = true
+                }
+            }
+        }
+    }
+
     LaunchedEffect(homeTrigger) {
         if (homeTrigger > 0) {
             showSettings = false
             selectedAppForSheet = null
+            viewModel.closeVoiceAssistant()
             viewModel.clearSearch()
             if (pagerState.currentPage != 0) {
                 pagerState.animateScrollToPage(0)
@@ -209,16 +270,20 @@ private fun VeloLauncherRoot(
         }
     }
 
-    // Pressing Back on the Messages Overlay, Transparency Bar, or App Drawer returns smoothly
-    BackHandler(enabled = showMessagesOverlay) {
+    // Pressing Back on the Voice Assistant, Messages Overlay, Transparency Bar, or App Drawer returns smoothly
+    BackHandler(enabled = voiceState.isOpen) {
+        viewModel.closeVoiceAssistant()
+    }
+
+    BackHandler(enabled = showMessagesOverlay && !voiceState.isOpen) {
         showMessagesOverlay = false
     }
 
-    BackHandler(enabled = showTransparencyBar && !showMessagesOverlay && !showSettings) {
+    BackHandler(enabled = showTransparencyBar && !showMessagesOverlay && !showSettings && !voiceState.isOpen) {
         showTransparencyBar = false
     }
 
-    BackHandler(enabled = !showSettings && !showMessagesOverlay && !showTransparencyBar && pagerState.currentPage != 0) {
+    BackHandler(enabled = !showSettings && !showMessagesOverlay && !showTransparencyBar && !voiceState.isOpen && pagerState.currentPage != 0) {
         viewModel.clearSearch()
         coroutineScope.launch {
             pagerState.animateScrollToPage(0)
@@ -271,6 +336,7 @@ private fun VeloLauncherRoot(
                                 viewModel.refreshMapsLocation()
                                 viewModel.startGpsSpeedTracking()
                             },
+                            onFollowGpsToggle = viewModel::setMapsFollowGps,
                             onOpenExternalNavigation = viewModel::openExternalNavigation,
                             onSaveMapsLayout = viewModel::saveMapsCardLayout,
                             onResetMapsLayout = viewModel::resetMapsCardLayout,
@@ -298,6 +364,7 @@ private fun VeloLauncherRoot(
                             onSaveNotificationsLayout = viewModel::saveNotificationsCardLayout,
                             onResetNotificationsLayout = viewModel::resetNotificationsCardLayout,
                             onOpenChatApp = viewModel::openChatApp,
+                            onRefreshNotifications = viewModel::refreshNotificationsNow,
                             onClearChatNotifications = viewModel::clearChatNotifications,
                             onLaunchAndroidAuto = { pkg -> viewModel.launchAndroidAuto(pkg) },
                             onSelectAndroidAutoPackage = viewModel::setAndroidAutoPackage,
@@ -349,6 +416,8 @@ private fun VeloLauncherRoot(
                     weather = uiState.weather,
                     isTransparencyBarOpen = showTransparencyBar,
                     isTranslucentCardsActive = uiState.settings.cardOpacity < 0.99f,
+                    isVoiceAssistantActive = voiceState.isOpen || voiceState.isListening || voiceState.isThinking,
+                    isVoiceWakeWordActive = voiceState.isWakeWordActive,
                     loadIcon = viewModel::getAppIcon,
                     onSelectHome = {
                         viewModel.clearSearch()
@@ -372,6 +441,17 @@ private fun VeloLauncherRoot(
                                 pagerState.animateScrollToPage(0)
                             }
                             showMessagesOverlay = !showMessagesOverlay
+                        }
+                    },
+                    onOpenVoiceAssistant = {
+                        showTransparencyBar = false
+                        if (voiceState.isOpen) {
+                            viewModel.closeVoiceAssistant()
+                        } else {
+                            viewModel.openVoiceAssistant(autoStartListening = voiceState.hasMicPermission)
+                            if (!voiceState.hasMicPermission) {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         }
                     },
                     onRefreshWeather = viewModel::refreshWeather,
@@ -468,12 +548,25 @@ private fun VeloLauncherRoot(
                     onSetGpsSourceMode = viewModel::setGpsSourceMode,
                     onRefreshCompanionBridge = viewModel::refreshCompanionBridge,
                     onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
-                    onUnhideApp = viewModel::unhideApp
+                    onUnhideApp = viewModel::unhideApp,
+                    onSetAssistantName = viewModel::setAssistantName,
+                    onSetAssistantWakeWordEnabled = { enabled ->
+                        viewModel.setAssistantWakeWordEnabled(enabled)
+                        if (enabled && !voiceState.hasMicPermission) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onSetAssistantOfflineOnly = viewModel::setAssistantOfflineOnly,
+                    voicePacks = voiceState.spanishPacks,
+                    onCheckSpanishPacks = viewModel::checkSpanishVoicePacks,
+                    onDownloadSpanishStt = viewModel::downloadSpanishSttPack,
+                    onInstallSpanishTts = viewModel::installSpanishTtsPack,
+                    onOpenVoiceSettings = viewModel::openVoiceInputSettings
                 )
             }
 
             AnimatedVisibility(
-                visible = showTransparencyBar && !showMessagesOverlay && !showSettings,
+                visible = showTransparencyBar && !showMessagesOverlay && !showSettings && !voiceState.isOpen,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
                 modifier = Modifier
@@ -486,6 +579,43 @@ private fun VeloLauncherRoot(
                     cardOpacity = uiState.settings.cardOpacity,
                     onOpacityChanged = viewModel::setCardOpacity,
                     onClose = { showTransparencyBar = false }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = voiceState.isOpen,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { it / 3 }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 3 }),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(40f)
+            ) {
+                VoiceAssistantOverlay(
+                    state = voiceState,
+                    onDismiss = viewModel::closeVoiceAssistant,
+                    onToggleMic = {
+                        if (voiceState.isListening) {
+                            viewModel.stopVoiceListening()
+                        } else if (voiceState.hasMicPermission) {
+                            viewModel.startVoiceListening()
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onSubmitText = viewModel::submitVoiceCommand,
+                    onToggleTts = viewModel::toggleVoiceTts,
+                    onSetAssistantName = viewModel::setAssistantName,
+                    onSetWakeWordEnabled = { enabled ->
+                        viewModel.setAssistantWakeWordEnabled(enabled)
+                        if (enabled && !voiceState.hasMicPermission) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onSetOfflineOnly = viewModel::setAssistantOfflineOnly,
+                    onDownloadSpanishPack = viewModel::downloadSpanishSttPack,
+                    onInstallSpanishTts = viewModel::installSpanishTtsPack,
+                    onClearHistory = viewModel::clearVoiceConversation,
+                    onClearError = viewModel::clearVoiceError
                 )
             }
         }

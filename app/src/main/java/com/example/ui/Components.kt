@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -538,11 +539,14 @@ fun BottomTaskbar(
     weather: WeatherData = WeatherData(),
     isTransparencyBarOpen: Boolean = false,
     isTranslucentCardsActive: Boolean = false,
+    isVoiceAssistantActive: Boolean = false,
+    isVoiceWakeWordActive: Boolean = false,
     loadIcon: suspend (AppEntry) -> ImageBitmap?,
     onSelectHome: () -> Unit,
     onSelectDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMessages: () -> Unit,
+    onOpenVoiceAssistant: () -> Unit = {},
     onRefreshWeather: () -> Unit = {},
     onOpenTransparency: () -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -604,6 +608,51 @@ fun BottomTaskbar(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        androidx.compose.material3.IconButton(
+                            onClick = onOpenVoiceAssistant,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("taskbar_voice_ai_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isVoiceAssistantActive) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.primary.copy(
+                                                alpha = if (isVoiceWakeWordActive) 0.28f else 0.16f
+                                            )
+                                        }
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = stringResource(R.string.voice_ai_button_cd),
+                                    tint = if (isVoiceAssistantActive) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (isVoiceWakeWordActive && !isVoiceAssistantActive) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
                     }
 
                     Box(

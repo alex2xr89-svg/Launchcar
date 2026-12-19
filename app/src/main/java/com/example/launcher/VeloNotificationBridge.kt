@@ -15,12 +15,22 @@ enum class ChatAppType(val key: String, val displayName: String, val primaryPack
     FACEBOOK_LITE("facebook_lite", "Facebook Lite", "com.facebook.lite");
 
     companion object {
-        fun fromPackage(packageName: String?): ChatAppType? = when (packageName) {
-            "com.whatsapp", "com.whatsapp.w4b" -> WHATSAPP
-            "com.facebook.orca", "com.facebook.mlite" -> MESSENGER
-            "com.facebook.katana" -> FACEBOOK
-            "com.facebook.lite" -> FACEBOOK_LITE
-            else -> null
+        fun fromPackage(packageName: String?): ChatAppType? {
+            if (packageName.isNullOrBlank()) return null
+            val pkg = packageName.lowercase()
+            return when (pkg) {
+                "com.whatsapp", "com.whatsapp.w4b" -> WHATSAPP
+                "com.facebook.orca", "com.facebook.mlite" -> MESSENGER
+                "com.facebook.katana", "com.facebook.wakizashi", "com.facebook.pages.app" -> FACEBOOK
+                "com.facebook.lite" -> FACEBOOK_LITE
+                else -> when {
+                    pkg.contains("whatsapp") -> WHATSAPP
+                    pkg.contains("facebook.orca") || pkg.contains("facebook.mlite") || pkg.contains("messenger.lite") -> MESSENGER
+                    pkg.contains("facebook.lite") || pkg.contains("fblite") -> FACEBOOK_LITE
+                    pkg.contains("facebook.katana") || pkg.contains("facebook.wakizashi") -> FACEBOOK
+                    else -> null
+                }
+            }
         }
 
         fun fromKey(key: String?): ChatAppType =
