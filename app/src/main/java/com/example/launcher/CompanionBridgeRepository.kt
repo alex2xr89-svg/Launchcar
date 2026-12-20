@@ -161,6 +161,12 @@ class CompanionBridgeRepository(private val context: Context) {
     private val _incomingSettings = MutableSharedFlow<VeloLinkPacket.SettingUpdate>(extraBufferCapacity = 64)
     val incomingSettings: SharedFlow<VeloLinkPacket.SettingUpdate> = _incomingSettings.asSharedFlow()
 
+    private val _incomingPhotos = MutableSharedFlow<VeloLinkPacket.PhotoUpload>(extraBufferCapacity = 16)
+    val incomingPhotos: SharedFlow<VeloLinkPacket.PhotoUpload> = _incomingPhotos.asSharedFlow()
+
+    private val _incomingRoutes = MutableSharedFlow<VeloLinkPacket.RouteUpdate>(extraBufferCapacity = 8)
+    val incomingRoutes: SharedFlow<VeloLinkPacket.RouteUpdate> = _incomingRoutes.asSharedFlow()
+
     private var currentRole: CompanionDeviceRole = CompanionDeviceRole.OFF
     private var targetWifiHost: String = ""
     private var targetBtAddress: String = ""
@@ -278,6 +284,10 @@ class CompanionBridgeRepository(private val context: Context) {
         lastReceivedArtBitmap = null
         lastReceivedArtTrackKey = ""
         _remoteMedia.update { it?.copy(albumArt = null) }
+    }
+
+    fun invalidateLastSentArtKey() {
+        lastSentArtTrackKey = ""
     }
 
     private fun startWifiReceiver() {
@@ -533,6 +543,14 @@ class CompanionBridgeRepository(private val context: Context) {
             is VeloLinkPacket.SettingUpdate -> {
                 _incomingSettings.tryEmit(packet)
             }
+
+            is VeloLinkPacket.PhotoUpload -> {
+                _incomingPhotos.tryEmit(packet)
+            }
+
+            is VeloLinkPacket.RouteUpdate -> {
+                _incomingRoutes.tryEmit(packet)
+            }
         }
     }
 
@@ -552,7 +570,7 @@ class CompanionBridgeRepository(private val context: Context) {
                 lastSentArtTrackKey = trackKey
                 Base64.encodeToString(bytes, Base64.NO_WRAP)
             } else {
-                lastSentArtTrackKey = trackKey
+                // Do not lock lastSentArtTrackKey when art isn't ready yet (often loads slightly after track skip)
                 null
             }
         } else {
@@ -684,6 +702,34 @@ class CompanionBridgeRepository(private val context: Context) {
     fun sendSettingUpdate(key: String, value: String) {
         if (activeWriters.isEmpty()) return
         sendPacket(VeloLinkPacket.SettingUpdate(key = key, value = value))
+    }
+
+    fun sendPhotoUpload(
+        id: String,
+        jpegBytes: ByteArray,
+        clearFirst: Boolean = false,
+        isLast: Boolean = true
+    ): Boolean {
+        val writers = activeWriters.filter { it.isWifi }.ifEmpty { activeWriters.toList() }
+        if (writers.isEmpty() || jpegBytes.isEmpty()) return false
+        val encoded = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        sendPacketToWriters(
+            VeloLinkPacket.PhotoUpload(
+                id = id,
+                jpegBase64 = encoded,
+                clearFirst = clearFirst,
+                isLast = isLast
+            ),
+            writers
+        )
+        return true
+    }
+
+    fun sendRouteUpdate(packet: VeloLinkPacket.RouteUpdate): Boolean {
+        val writers = activeWriters.filter { it.isWifi }.ifEmpty { activeWriters.toList() }
+        if (writers.isEmpty()) return false
+        sendPacketToWriters(packet, writers)
+        return true
     }
 
     fun sendSettingsBatch(pairs: List<Pair<String, String>>) {

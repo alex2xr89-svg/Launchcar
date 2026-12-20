@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -150,6 +151,11 @@ fun HomeScreen(
     onToggleMapsLayer: () -> Unit,
     onRefreshMapsLocation: () -> Unit,
     onFollowGpsToggle: (Boolean) -> Unit = {},
+    onSelectMapRouteOption: (Int) -> Unit = {},
+    onSelectMapSearchSuggestion: (com.example.launcher.MapSearchResult) -> Unit = {},
+    onSetMapTripOrigin: (String) -> Unit = {},
+    onClearMapTripOrigin: () -> Unit = {},
+    onSendMapRouteToCar: () -> Unit = {},
     onOpenExternalNavigation: () -> Unit,
     onSaveMapsLayout: (Float, Float, Float, Float) -> Unit,
     onResetMapsLayout: () -> Unit,
@@ -885,6 +891,12 @@ fun HomeScreen(
                 onToggleLayer = onToggleMapsLayer,
                 onRefreshLocation = onRefreshMapsLocation,
                 onFollowGpsToggle = onFollowGpsToggle,
+                isLinkConnected = uiState.companionBridge.isAnyLinkConnected,
+                onSelectRouteOption = onSelectMapRouteOption,
+                onSelectSearchSuggestion = onSelectMapSearchSuggestion,
+                onSetTripOrigin = onSetMapTripOrigin,
+                onClearTripOrigin = onClearMapTripOrigin,
+                onSendRouteToCar = onSendMapRouteToCar,
                 onOpenNavigation = onOpenExternalNavigation,
                 onStartMove = { startMove(DashboardCard.MAPS) },
                 onDragMove = { dx, dy -> dragMove(DashboardCard.MAPS, dx, dy) },
@@ -1027,38 +1039,14 @@ fun HomeScreen(
                 .testTag("bluetooth_music_player_card")
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val hasFullCardArt = !isPlayerMaximized && media.albumArt != null
+                val hasFullCardArt = false
                 val showSplitLyrics = isPlayerMaximized && maxWidth >= 520.dp
                 val controlsWidth = if (showSplitLyrics) maxWidth * 0.46f else maxWidth
                 val scale = minOf(controlsWidth / 540.dp, maxHeight / 270.dp).coerceIn(0.55f, 1.55f)
-                val padH = (18f * scale).dp
-                val padV = (14f * scale).dp
+                val padH = (16f * scale).dp
+                val padV = (12f * scale).dp
 
                 val topContentPad = if (isPlayerMaximized) maxOf(padV, 34.dp) else padV
-
-                if (hasFullCardArt && media.albumArt != null) {
-                    Image(
-                        bitmap = media.albumArt,
-                        contentDescription = media.trackTitle ?: stringResource(R.string.bt_player_title),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("player_full_bg_art")
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.52f),
-                                        Color.Black.copy(alpha = 0.64f),
-                                        Color.Black.copy(alpha = 0.84f)
-                                    )
-                                )
-                            )
-                    )
-                }
 
                 val playerMoveHandle: @Composable () -> Unit = {
                     val moveDesc = stringResource(R.string.card_move_cd)
@@ -1959,66 +1947,71 @@ private fun PlayerControlsPane(
 
     @Composable
     fun TransportAndVolumeRow(compactButtons: Boolean) {
-        val sideBtnSize = if (compactButtons) 48.dp else (64f * scale).dp.coerceAtLeast(48.dp)
-        val playBtnSize = if (compactButtons) 54.dp else (70f * scale).dp.coerceAtLeast(50.dp)
-        val sideIconSize = if (compactButtons) 28.dp else (36f * scale).dp.coerceAtLeast(26.dp)
-        val playIconSize = if (compactButtons) 30.dp else (38f * scale).dp.coerceAtLeast(28.dp)
-
         Column(verticalArrangement = Arrangement.spacedBy((6f * scale).dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilledTonalIconButton(
-                    onClick = onMediaPrevious,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = secondarySurfaceColor,
-                        contentColor = titleColor
-                    ),
-                    modifier = Modifier
-                        .size(sideBtnSize)
-                        .testTag("player_prev_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = stringResource(R.string.car_prev_cd),
-                        modifier = Modifier.size(sideIconSize)
-                    )
-                }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val baseSide = if (compactButtons) 48f * 1.4f else 64f * 1.4f * scale
+                val basePlay = if (compactButtons) 54f * 1.4f else 70f * 1.4f * scale
+                val maxRowBtn = ((maxWidth.value - 24f) / 3.15f).coerceAtLeast(48f)
+                val sideBtnSize = baseSide.coerceIn(48f, maxRowBtn).dp
+                val playBtnSize = basePlay.coerceIn(52f, (maxRowBtn * 1.12f).coerceAtLeast(54f)).dp
+                val sideIconSize = (sideBtnSize.value * 0.56f).coerceIn(26f, 64f).dp
+                val playIconSize = (playBtnSize.value * 0.56f).coerceIn(28f, 70f).dp
 
-                FilledIconButton(
-                    onClick = onMediaPlayPause,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .size(playBtnSize)
-                        .testTag("player_play_pause_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.car_play_pause_cd),
-                        modifier = Modifier.size(playIconSize)
-                    )
-                }
+                    FilledTonalIconButton(
+                        onClick = onMediaPrevious,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = secondarySurfaceColor,
+                            contentColor = titleColor
+                        ),
+                        modifier = Modifier
+                            .size(sideBtnSize)
+                            .testTag("player_prev_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = stringResource(R.string.car_prev_cd),
+                            modifier = Modifier.size(sideIconSize)
+                        )
+                    }
 
-                FilledTonalIconButton(
-                    onClick = onMediaNext,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = secondarySurfaceColor,
-                        contentColor = titleColor
-                    ),
-                    modifier = Modifier
-                        .size(sideBtnSize)
-                        .testTag("player_next_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = stringResource(R.string.car_next_cd),
-                        modifier = Modifier.size(sideIconSize)
-                    )
+                    FilledIconButton(
+                        onClick = onMediaPlayPause,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .size(playBtnSize)
+                            .testTag("player_play_pause_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(R.string.car_play_pause_cd),
+                            modifier = Modifier.size(playIconSize)
+                        )
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = onMediaNext,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = secondarySurfaceColor,
+                            contentColor = titleColor
+                        ),
+                        modifier = Modifier
+                            .size(sideBtnSize)
+                            .testTag("player_next_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.car_next_cd),
+                            modifier = Modifier.size(sideIconSize)
+                        )
+                    }
                 }
             }
 
@@ -2110,60 +2103,69 @@ private fun PlayerControlsPane(
         }
     }
 
-    if (isMaximizedMode) {
-        Column(
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    @Composable
+    fun AlbumArtBox(artModifier: Modifier, artTestTag: String) {
+        Box(
+            modifier = artModifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            contentAlignment = Alignment.Center
         ) {
-            HeaderBar()
-
-            // Maximized: album art fills the upper half of the space, above the track text
-            Box(
-                modifier = Modifier
-                    .weight(0.50f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                contentAlignment = Alignment.Center
-            ) {
-                val albumArt = media.albumArt
-                if (albumArt != null) {
+            Crossfade(
+                targetState = media.albumArt,
+                label = "playerAlbumArtCrossfade",
+                modifier = Modifier.fillMaxSize()
+            ) { art ->
+                if (art != null) {
                     Image(
-                        bitmap = albumArt,
+                        bitmap = art,
                         contentDescription = media.trackTitle ?: stringResource(R.string.bt_player_title),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .testTag("player_maximized_half_art")
+                            .testTag(artTestTag)
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Outlined.MusicNote,
-                        contentDescription = stringResource(R.string.bt_player_title),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                        modifier = Modifier.size(56.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag(artTestTag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = stringResource(R.string.bt_player_title),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            modifier = Modifier.size(if (isMaximizedMode) 56.dp else (44f * scale).dp.coerceAtLeast(30.dp))
+                        )
+                    }
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .weight(0.50f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                TrackMetadataAndVisualizer(showInlineThumb = false)
-                TransportAndVolumeRow(compactButtons = true)
-            }
         }
-    } else {
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HeaderBar()
+
+        // Dedicate all remaining upper space to the song's album art
+        AlbumArtBox(
+            artModifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            artTestTag = if (isMaximizedMode) "player_maximized_half_art" else "player_album_art_box"
+        )
+
+        // Track title & playback time sit ~10dp directly above the +40% larger playback buttons
         Column(
-            modifier = modifier,
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            HeaderBar()
-            TrackMetadataAndVisualizer(showInlineThumb = !isFullBleedBgArt)
-            TransportAndVolumeRow(compactButtons = false)
+            TrackMetadataAndVisualizer(showInlineThumb = false)
+            Spacer(modifier = Modifier.height(10.dp))
+            TransportAndVolumeRow(compactButtons = isMaximizedMode)
         }
     }
 }

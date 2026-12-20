@@ -48,6 +48,28 @@ sealed interface VeloLinkPacket {
         val key: String,
         val value: String
     ) : VeloLinkPacket
+
+    data class PhotoUpload(
+        val id: String,
+        val jpegBase64: String,
+        val clearFirst: Boolean = false,
+        val isLast: Boolean = true
+    ) : VeloLinkPacket
+
+    data class RouteUpdate(
+        val destinationName: String,
+        val destLat: Double,
+        val destLon: Double,
+        val originLat: Double? = null,
+        val originLon: Double? = null,
+        val originName: String = "",
+        val distanceMeters: Double = 0.0,
+        val durationSeconds: Double = 0.0,
+        val routeIndex: Int = 0,
+        val label: String = "",
+        val polyline: String = "",
+        val clear: Boolean = false
+    ) : VeloLinkPacket
 }
 
 /**
@@ -64,6 +86,8 @@ object VeloLinkProtocol {
     const val ACTION_SEEK = "seek"
     const val ACTION_GET_CONFIG = "get_cfg"
     const val ACTION_RESET_CARDS = "reset_cards"
+    const val ACTION_CLEAR_PHOTOS = "clear_photos"
+    const val ACTION_CLEAR_ROUTE = "clear_route"
 
     // Real-time dashboard configuration keys
     const val KEY_THEME_MODE = "theme_mode"
@@ -155,6 +179,40 @@ object VeloLinkProtocol {
             appendStringField("v", packet.value)
             append('}')
         }
+
+        is VeloLinkPacket.PhotoUpload -> buildString(packet.jpegBase64.length + 96) {
+            append("{\"t\":\"photo\"")
+            appendStringField("id", packet.id)
+            appendStringField("b64", packet.jpegBase64)
+            append(",\"clr\":").append(packet.clearFirst)
+            append(",\"last\":").append(packet.isLast)
+            append('}')
+        }
+
+        is VeloLinkPacket.RouteUpdate -> buildString(packet.polyline.length + 180) {
+            append("{\"t\":\"route\"")
+            appendStringField("name", packet.destinationName)
+            append(",\"dlat\":").append(String.format(Locale.US, "%.6f", packet.destLat))
+            append(",\"dlon\":").append(String.format(Locale.US, "%.6f", packet.destLon))
+            if (packet.originLat != null && packet.originLon != null) {
+                append(",\"olat\":").append(String.format(Locale.US, "%.6f", packet.originLat))
+                append(",\"olon\":").append(String.format(Locale.US, "%.6f", packet.originLon))
+            }
+            if (packet.originName.isNotEmpty()) {
+                appendStringField("oname", packet.originName)
+            }
+            append(",\"dist\":").append(String.format(Locale.US, "%.1f", packet.distanceMeters.coerceAtLeast(0.0)))
+            append(",\"dur\":").append(String.format(Locale.US, "%.1f", packet.durationSeconds.coerceAtLeast(0.0)))
+            append(",\"idx\":").append(packet.routeIndex.coerceAtLeast(0))
+            if (packet.label.isNotEmpty()) {
+                appendStringField("lbl", packet.label)
+            }
+            if (packet.polyline.isNotEmpty()) {
+                appendStringField("poly", packet.polyline)
+            }
+            append(",\"clr\":").append(packet.clear)
+            append('}')
+        }
     }
 
     fun decode(line: String): VeloLinkPacket? {
@@ -225,6 +283,43 @@ object VeloLinkProtocol {
                 VeloLinkPacket.SettingUpdate(
                     key = key,
                     value = fields["v"].orEmpty()
+                )
+            }
+
+            "photo" -> {
+                val id = fields["id"].orEmpty()
+                val b64 = fields["b64"].orEmpty()
+                if (id.isBlank() || b64.isBlank()) return null
+                VeloLinkPacket.PhotoUpload(
+                    id = id,
+                    jpegBase64 = b64,
+                    clearFirst = fields["clr"] == "true",
+                    isLast = fields["last"] != "false"
+                )
+            }
+
+            "route" -> {
+                val clear = fields["clr"] == "true"
+                val destLat = fields["dlat"]?.toDoubleOrNull() ?: if (clear) 0.0 else return null
+                val destLon = fields["dlon"]?.toDoubleOrNull() ?: if (clear) 0.0 else return null
+                if (!clear && (destLat !in -90.0..90.0 || destLon !in -180.0..180.0)) return null
+                val originLat = fields["olat"]?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
+                val originLon = fields["olon"]?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+                val name = fields["name"].orEmpty()
+                if (!clear && name.isBlank()) return null
+                VeloLinkPacket.RouteUpdate(
+                    destinationName = name,
+                    destLat = destLat,
+                    destLon = destLon,
+                    originLat = if (originLat != null && originLon != null) originLat else null,
+                    originLon = if (originLat != null && originLon != null) originLon else null,
+                    originName = fields["oname"].orEmpty(),
+                    distanceMeters = (fields["dist"]?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0),
+                    durationSeconds = (fields["dur"]?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0),
+                    routeIndex = (fields["idx"]?.toIntOrNull() ?: 0).coerceAtLeast(0),
+                    label = fields["lbl"].orEmpty(),
+                    polyline = fields["poly"].orEmpty(),
+                    clear = clear
                 )
             }
 

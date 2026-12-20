@@ -330,13 +330,18 @@ private fun VeloLauncherRoot(
                             onSavePlayerLayout = viewModel::savePlayerCardLayout,
                             onResetPlayerLayout = viewModel::resetPlayerCardLayout,
                             onSearchOnMaps = viewModel::searchOnMaps,
-                            onClearMapRoute = viewModel::clearMapRoute,
+                            onClearMapRoute = { viewModel.clearMapRoute() },
                             onToggleMapsLayer = viewModel::toggleMapsLayer,
                             onRefreshMapsLocation = {
                                 viewModel.refreshMapsLocation()
                                 viewModel.startGpsSpeedTracking()
                             },
                             onFollowGpsToggle = viewModel::setMapsFollowGps,
+                            onSelectMapRouteOption = viewModel::selectRouteOption,
+                            onSelectMapSearchSuggestion = viewModel::selectMapSearchSuggestion,
+                            onSetMapTripOrigin = viewModel::setTripOriginFromQuery,
+                            onClearMapTripOrigin = viewModel::clearTripOrigin,
+                            onSendMapRouteToCar = { viewModel.sendCurrentRouteToCar() },
                             onOpenExternalNavigation = viewModel::openExternalNavigation,
                             onSaveMapsLayout = viewModel::saveMapsCardLayout,
                             onResetMapsLayout = viewModel::resetMapsCardLayout,
@@ -358,7 +363,7 @@ private fun VeloLauncherRoot(
                             onTogglePhotosPaused = viewModel::togglePhotosPaused,
                             onSetPhotoIntervalSeconds = viewModel::setPhotoIntervalSeconds,
                             onRemoveCurrentPhoto = viewModel::removeCurrentPhoto,
-                            onClearAllPhotos = viewModel::clearAllPhotos,
+                            onClearAllPhotos = { viewModel.clearAllPhotos() },
                             onSavePhotosLayout = viewModel::savePhotosCardLayout,
                             onResetPhotosLayout = viewModel::resetPhotosCardLayout,
                             onSaveNotificationsLayout = viewModel::saveNotificationsCardLayout,
@@ -569,7 +574,10 @@ private fun VeloLauncherRoot(
                     onResetEqualizerFlat = viewModel::resetEqualizerFlat,
                     onRefreshNotifications = viewModel::refreshNotificationsNow,
                     onClearChatNotifications = viewModel::clearChatNotifications,
-                    onOpenChatApp = viewModel::openChatApp
+                    onOpenChatApp = viewModel::openChatApp,
+                    onAddPhotos = viewModel::addPhotosFromPicker,
+                    onSendPhotosToCar = viewModel::sendAllPhotosToCar,
+                    onClearAllPhotos = { viewModel.clearAllPhotos() }
                 )
             }
 

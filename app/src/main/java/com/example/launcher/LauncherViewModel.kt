@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
@@ -348,7 +349,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     companionBridgeRepository.bridgeState.value.isAnyLinkConnected
                 ) {
                     if (media.isPlaying) {
-                        companionBridgeRepository.sendMediaSnapshot(media) { null }
+                        companionBridgeRepository.sendMediaSnapshot(media) {
+                            mediaRepository.extractCompactArtJpegBytes()
+                        }
                     }
                     if (tickCount % 5 == 0) {
                         val batIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -385,14 +388,49 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             companionBridgeRepository.incomingCommands.collect { cmd ->
                 when (cmd.action) {
                     VeloLinkProtocol.ACTION_PLAY_PAUSE -> mediaRepository.playPause()
-                    VeloLinkProtocol.ACTION_NEXT -> mediaRepository.skipNext()
-                    VeloLinkProtocol.ACTION_PREV -> mediaRepository.skipPrevious()
+                    VeloLinkProtocol.ACTION_NEXT -> {
+                        companionBridgeRepository.invalidateLastSentArtKey()
+                        mediaRepository.skipNext()
+                    }
+                    VeloLinkProtocol.ACTION_PREV -> {
+                        companionBridgeRepository.invalidateLastSentArtKey()
+                        mediaRepository.skipPrevious()
+                    }
                     VeloLinkProtocol.ACTION_REWIND_10 -> mediaRepository.seekRelative(-10_000L)
                     VeloLinkProtocol.ACTION_FORWARD_10 -> mediaRepository.seekRelative(10_000L)
                     VeloLinkProtocol.ACTION_SEEK -> mediaRepository.seekTo(cmd.valueMs)
                     VeloLinkProtocol.ACTION_GET_CONFIG -> sendCurrentSettingsToPhone()
                     VeloLinkProtocol.ACTION_RESET_CARDS -> resetAllCardsAndLayouts()
+                    VeloLinkProtocol.ACTION_CLEAR_PHOTOS -> clearAllPhotos(syncRemote = false)
+                    VeloLinkProtocol.ACTION_CLEAR_ROUTE -> clearMapRoute(syncRemote = false)
                 }
+            }
+        }
+
+        // Persist and display photos uploaded from the phone over Velo Link
+        viewModelScope.launch {
+            companionBridgeRepository.incomingPhotos.collect { upload ->
+                val bytes = runCatching {
+                    Base64.decode(upload.jpegBase64, Base64.DEFAULT)
+                }.getOrNull() ?: return@collect
+                val existing = photosStateFlow.value.photoPaths
+                val updated = photoRepository.saveSyncedPhotoBytes(
+                    id = upload.id,
+                    jpegBytes = bytes,
+                    existingPaths = existing,
+                    clearFirst = upload.clearFirst
+                )
+                if (updated.isNotEmpty()) {
+                    photoActiveIndexFlow.value = (updated.size - 1).coerceAtLeast(0)
+                }
+                preferences.setPhotoPaths(updated)
+            }
+        }
+
+        // Apply trip routes pushed from the Velo Link phone app
+        viewModelScope.launch {
+            companionBridgeRepository.incomingRoutes.collect { route ->
+                applyIncomingRoute(route)
             }
         }
 
@@ -767,6 +805,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dispatchMediaPrevious() {
+        companionBridgeRepository.invalidateLastSentArtKey()
         if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_PREV)) {
             mediaRepository.skipPrevious()
         }
@@ -783,6 +822,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dispatchMediaNext() {
+        companionBridgeRepository.invalidateLastSentArtKey()
         if (!sendRemoteControlIfActive(VeloLinkProtocol.ACTION_NEXT)) {
             mediaRepository.skipNext()
         }
@@ -968,24 +1008,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         mapSearchJob?.cancel()
         routeFetchJob?.cancel()
         if (trimmed.isEmpty()) {
-            lastRouteOriginLat = null
-            lastRouteOriginLon = null
-            mapsStateFlow.update {
-                it.copy(
-                    searchQuery = "",
-                    destinationLabel = null,
-                    destinationLat = null,
-                    destinationLng = null,
-                    isSearching = false,
-                    searchNotFound = false,
-                    routePoints = emptyList(),
-                    routeDistanceMeters = null,
-                    routeDurationSeconds = null,
-                    isLoadingRoute = false,
-                    routeFailed = false,
-                    refreshNonce = it.refreshNonce + 1
-                )
-            }
+            clearMapRoute(syncRemote = false)
             return
         }
 
@@ -994,9 +1017,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 searchQuery = trimmed,
                 isSearching = true,
                 searchNotFound = false,
+                searchSuggestions = emptyList(),
                 routePoints = emptyList(),
                 routeDistanceMeters = null,
                 routeDurationSeconds = null,
+                routeOptions = emptyList(),
+                selectedRouteIndex = 0,
+                routeReceivedFromPhone = false,
                 isLoadingRoute = false,
                 routeFailed = false
             )
@@ -1004,64 +1031,288 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
         mapSearchJob = viewModelScope.launch {
             val originSnap = mapsStateFlow.value
+            val refLat = originSnap.tripOriginLat ?: originSnap.latitude
+            val refLon = originSnap.tripOriginLon ?: originSnap.longitude
+            val results = mapTileRepository.searchPlaces(
+                query = trimmed,
+                nearLat = refLat,
+                nearLon = refLon,
+                limit = 5
+            )
+            if (results.isEmpty()) {
+                mapsStateFlow.update { it.copy(isSearching = false, searchNotFound = true, searchSuggestions = emptyList()) }
+                return@launch
+            }
+            val best = results.first()
+            mapsStateFlow.update { current ->
+                current.copy(
+                    destinationLabel = best.displayName,
+                    destinationLat = best.latitude,
+                    destinationLng = best.longitude,
+                    searchSuggestions = if (results.size > 1) results else emptyList(),
+                    isSearching = false,
+                    searchNotFound = false,
+                    routeReceivedFromPhone = false,
+                    refreshNonce = current.refreshNonce + 1
+                )
+            }
+            val snap = mapsStateFlow.value
+            fetchDrivingRouteIfPossible(
+                originLat = snap.tripOriginLat ?: snap.latitude,
+                originLon = snap.tripOriginLon ?: snap.longitude,
+                destLat = best.latitude,
+                destLon = best.longitude
+            )
+        }
+    }
+
+    fun selectMapSearchSuggestion(place: MapSearchResult) {
+        mapSearchJob?.cancel()
+        routeFetchJob?.cancel()
+        mapsStateFlow.update { current ->
+            current.copy(
+                searchQuery = place.displayName,
+                destinationLabel = place.displayName,
+                destinationLat = place.latitude,
+                destinationLng = place.longitude,
+                searchSuggestions = emptyList(),
+                isSearching = false,
+                searchNotFound = false,
+                routeReceivedFromPhone = false,
+                routePoints = emptyList(),
+                routeDistanceMeters = null,
+                routeDurationSeconds = null,
+                routeOptions = emptyList(),
+                selectedRouteIndex = 0,
+                refreshNonce = current.refreshNonce + 1
+            )
+        }
+        val snap = mapsStateFlow.value
+        fetchDrivingRouteIfPossible(
+            originLat = snap.tripOriginLat ?: snap.latitude,
+            originLon = snap.tripOriginLon ?: snap.longitude,
+            destLat = place.latitude,
+            destLon = place.longitude
+        )
+    }
+
+    fun clearMapSuggestions() {
+        mapsStateFlow.update { it.copy(searchSuggestions = emptyList()) }
+    }
+
+    fun setTripOriginFromQuery(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            clearTripOrigin()
+            return
+        }
+        viewModelScope.launch {
+            val snap = mapsStateFlow.value
             val found = mapTileRepository.searchPlace(
                 query = trimmed,
-                nearLat = originSnap.latitude,
-                nearLon = originSnap.longitude
+                nearLat = snap.latitude,
+                nearLon = snap.longitude
             )
-            mapsStateFlow.update { current ->
-                if (found != null) {
+            if (found != null) {
+                mapsStateFlow.update { current ->
                     current.copy(
-                        destinationLabel = found.displayName,
-                        destinationLat = found.latitude,
-                        destinationLng = found.longitude,
-                        isSearching = false,
-                        searchNotFound = false,
-                        refreshNonce = current.refreshNonce + 1
-                    )
-                } else {
-                    current.copy(
-                        isSearching = false,
-                        searchNotFound = true
+                        tripOriginLabel = found.displayName,
+                        tripOriginLat = found.latitude,
+                        tripOriginLon = found.longitude,
+                        isFollowingGps = false,
+                        routeReceivedFromPhone = false
                     )
                 }
-            }
-            if (found != null) {
-                val snap = mapsStateFlow.value
+                val updated = mapsStateFlow.value
                 fetchDrivingRouteIfPossible(
-                    originLat = snap.latitude,
-                    originLon = snap.longitude,
-                    destLat = found.latitude,
-                    destLon = found.longitude
+                    originLat = found.latitude,
+                    originLon = found.longitude,
+                    destLat = updated.destinationLat,
+                    destLon = updated.destinationLng
                 )
             }
         }
     }
 
-    fun clearMapRoute() {
+    fun clearTripOrigin() {
+        mapsStateFlow.update {
+            it.copy(
+                tripOriginLabel = null,
+                tripOriginLat = null,
+                tripOriginLon = null,
+                isFollowingGps = true
+            )
+        }
+        val snap = mapsStateFlow.value
+        if (snap.destinationLat != null && snap.destinationLng != null) {
+            fetchDrivingRouteIfPossible(
+                originLat = snap.latitude,
+                originLon = snap.longitude,
+                destLat = snap.destinationLat,
+                destLon = snap.destinationLng
+            )
+        }
+    }
+
+    fun selectRouteOption(index: Int) {
+        mapsStateFlow.update { current ->
+            val option = current.routeOptions.firstOrNull { it.index == index }
+                ?: current.routeOptions.getOrNull(index)
+                ?: return@update current
+            current.copy(
+                selectedRouteIndex = option.index,
+                routePoints = option.points,
+                routeDistanceMeters = option.distanceMeters,
+                routeDurationSeconds = option.durationSeconds,
+                refreshNonce = current.refreshNonce + 1
+            )
+        }
+    }
+
+    fun sendCurrentRouteToCar(): Boolean {
+        val snap = mapsStateFlow.value
+        val destLat = snap.destinationLat ?: return false
+        val destLon = snap.destinationLng ?: return false
+        val destName = snap.destinationLabel ?: return false
+        val activeOption = snap.routeOptions.firstOrNull { it.index == snap.selectedRouteIndex }
+            ?: snap.routeOptions.firstOrNull()
+        val points = activeOption?.points ?: snap.routePoints
+        val encodedPoly = MapTileRepository.encodeGooglePolyline(points)
+        val sent = companionBridgeRepository.sendRouteUpdate(
+            VeloLinkPacket.RouteUpdate(
+                destinationName = destName,
+                destLat = destLat,
+                destLon = destLon,
+                originLat = snap.tripOriginLat ?: snap.latitude,
+                originLon = snap.tripOriginLon ?: snap.longitude,
+                originName = snap.tripOriginLabel.orEmpty(),
+                distanceMeters = activeOption?.distanceMeters ?: snap.routeDistanceMeters ?: 0.0,
+                durationSeconds = activeOption?.durationSeconds ?: snap.routeDurationSeconds ?: 0.0,
+                routeIndex = activeOption?.index ?: 0,
+                label = activeOption?.label.orEmpty(),
+                polyline = encodedPoly,
+                clear = false
+            )
+        )
+        if (sent) {
+            mapsStateFlow.update { it.copy(routeSentNonce = it.routeSentNonce + 1) }
+        }
+        return sent
+    }
+
+    private fun applyIncomingRoute(route: VeloLinkPacket.RouteUpdate) {
+        if (route.clear) {
+            clearMapRoute(syncRemote = false)
+            return
+        }
+        mapSearchJob?.cancel()
+        routeFetchJob?.cancel()
+
+        val decodedPoints = if (route.polyline.isNotBlank()) {
+            MapTileRepository.decodeGooglePolyline(route.polyline)
+        } else {
+            emptyList()
+        }
+        val initialOption = if (decodedPoints.size >= 2) {
+            listOf(
+                MapRouteOption(
+                    index = 0,
+                    label = route.label.ifBlank { "Ruta Velo Link" },
+                    points = decodedPoints,
+                    distanceMeters = route.distanceMeters,
+                    durationSeconds = route.durationSeconds,
+                    isFastest = true,
+                    isShortest = false
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        mapsStateFlow.update { current ->
+            current.copy(
+                searchQuery = route.destinationName,
+                destinationLabel = route.destinationName,
+                destinationLat = route.destLat,
+                destinationLng = route.destLon,
+                tripOriginLabel = route.originName.takeIf { it.isNotBlank() },
+                tripOriginLat = route.originLat,
+                tripOriginLon = route.originLon,
+                searchSuggestions = emptyList(),
+                isSearching = false,
+                searchNotFound = false,
+                isFollowingGps = false,
+                routeReceivedFromPhone = true,
+                routeOptions = initialOption,
+                selectedRouteIndex = 0,
+                routePoints = decodedPoints,
+                routeDistanceMeters = route.distanceMeters.takeIf { it > 0.0 },
+                routeDurationSeconds = route.durationSeconds.takeIf { it > 0.0 },
+                isLoadingRoute = false,
+                routeFailed = false,
+                refreshNonce = current.refreshNonce + 1
+            )
+        }
+
+        // Also query OSRM alternatives so the driver can compare and pick the best route right on the stereo
+        val snap = mapsStateFlow.value
+        val originLat = route.originLat ?: snap.latitude
+        val originLon = route.originLon ?: snap.longitude
+        if (originLat != null && originLon != null) {
+            fetchDrivingRouteIfPossible(
+                originLat = originLat,
+                originLon = originLon,
+                destLat = route.destLat,
+                destLon = route.destLon,
+                preserveExistingIfFailed = decodedPoints.size >= 2,
+                preferredRouteIndex = route.routeIndex
+            )
+        }
+    }
+
+    fun clearMapRoute(syncRemote: Boolean = true) {
         mapSearchJob?.cancel()
         routeFetchJob?.cancel()
         lastRouteOriginLat = null
         lastRouteOriginLon = null
+        val hadRoute = mapsStateFlow.value.destinationLat != null
         mapsStateFlow.update {
             it.copy(
                 searchQuery = "",
                 destinationLabel = null,
                 destinationLat = null,
                 destinationLng = null,
+                tripOriginLabel = null,
+                tripOriginLat = null,
+                tripOriginLon = null,
+                searchSuggestions = emptyList(),
                 isSearching = false,
                 searchNotFound = false,
                 routePoints = emptyList(),
                 routeDistanceMeters = null,
                 routeDurationSeconds = null,
+                routeOptions = emptyList(),
+                selectedRouteIndex = 0,
+                routeReceivedFromPhone = false,
                 isLoadingRoute = false,
                 routeFailed = false
+            )
+        }
+        if (syncRemote && hadRoute && companionBridgeRepository.bridgeState.value.isAnyLinkConnected) {
+            companionBridgeRepository.sendRouteUpdate(
+                VeloLinkPacket.RouteUpdate(
+                    destinationName = "",
+                    destLat = 0.0,
+                    destLon = 0.0,
+                    clear = true
+                )
             )
         }
     }
 
     private fun maybeAutoRefreshActiveRoute(originLat: Double, originLon: Double) {
         val snap = mapsStateFlow.value
+        if (snap.tripOriginLat != null && snap.tripOriginLon != null) return
         val destLat = snap.destinationLat ?: return
         val destLon = snap.destinationLng ?: return
         if (snap.isLoadingRoute) return
@@ -1084,7 +1335,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         originLat: Double?,
         originLon: Double?,
         destLat: Double?,
-        destLon: Double?
+        destLon: Double?,
+        preserveExistingIfFailed: Boolean = false,
+        preferredRouteIndex: Int = 0
     ) {
         if (originLat == null || originLon == null || destLat == null || destLon == null) return
         routeFetchJob?.cancel()
@@ -1097,20 +1350,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }
         routeFetchJob = viewModelScope.launch {
-            val result = mapTileRepository.fetchDrivingRoute(originLat, originLon, destLat, destLon)
+            val options = mapTileRepository.fetchDrivingRoutes(originLat, originLon, destLat, destLon)
             mapsStateFlow.update { current ->
                 if (current.destinationLat == destLat && current.destinationLng == destLon) {
-                    if (result != null) {
+                    if (options.isNotEmpty()) {
+                        val chosen = options.getOrNull(preferredRouteIndex.coerceIn(0, options.lastIndex))
+                            ?: options.first()
                         current.copy(
-                            routePoints = result.points,
-                            routeDistanceMeters = result.distanceMeters,
-                            routeDurationSeconds = result.durationSeconds,
+                            routeOptions = options,
+                            selectedRouteIndex = chosen.index,
+                            routePoints = chosen.points,
+                            routeDistanceMeters = chosen.distanceMeters,
+                            routeDurationSeconds = chosen.durationSeconds,
                             isLoadingRoute = false,
                             routeFailed = false,
                             refreshNonce = current.refreshNonce + 1
                         )
+                    } else if (preserveExistingIfFailed && current.routePoints.size >= 2) {
+                        current.copy(
+                            isLoadingRoute = false,
+                            routeFailed = false
+                        )
                     } else {
                         current.copy(
+                            routeOptions = emptyList(),
+                            selectedRouteIndex = 0,
                             routePoints = emptyList(),
                             routeDistanceMeters = null,
                             routeDurationSeconds = null,
@@ -1410,8 +1674,44 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 photoActiveIndexFlow.value = firstNewIdx.coerceIn(0, (updated.size - 1).coerceAtLeast(0))
                 preferences.setPhotoPaths(updated)
+
+                // If running as Phone Transmitter and linked to the car stereo, push newly added photos immediately
+                if (_uiState.value.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER &&
+                    companionBridgeRepository.bridgeState.value.isAnyLinkConnected
+                ) {
+                    val existingSet = existing.toSet()
+                    val newlyAdded = updated.filterNot { it in existingSet }
+                    newlyAdded.forEachIndexed { idx, path ->
+                        val jpegBytes = photoRepository.encodePhotoForSyncJpegBytes(path) ?: return@forEachIndexed
+                        val photoId = java.io.File(path).nameWithoutExtension
+                        companionBridgeRepository.sendPhotoUpload(
+                            id = photoId,
+                            jpegBytes = jpegBytes,
+                            clearFirst = false,
+                            isLast = idx == newlyAdded.lastIndex
+                        )
+                    }
+                }
             } finally {
                 photosStateFlow.update { it.copy(isImporting = false) }
+            }
+        }
+    }
+
+    fun sendAllPhotosToCar() {
+        val paths = photosStateFlow.value.photoPaths
+        if (paths.isEmpty()) return
+        viewModelScope.launch {
+            paths.forEachIndexed { idx, path ->
+                val jpegBytes = photoRepository.encodePhotoForSyncJpegBytes(path) ?: return@forEachIndexed
+                val photoId = java.io.File(path).nameWithoutExtension
+                companionBridgeRepository.sendPhotoUpload(
+                    id = photoId,
+                    jpegBytes = jpegBytes,
+                    clearFirst = idx == 0,
+                    isLast = idx == paths.lastIndex
+                )
+                delay(60L)
             }
         }
     }
@@ -1451,12 +1751,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun clearAllPhotos() {
+    fun clearAllPhotos(syncRemote: Boolean = true) {
         val paths = photosStateFlow.value.photoPaths
         viewModelScope.launch {
             photoRepository.clearAllPhotos(paths)
             photoActiveIndexFlow.value = 0
             preferences.setPhotoPaths(emptyList())
+            if (syncRemote &&
+                _uiState.value.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER &&
+                companionBridgeRepository.bridgeState.value.isAnyLinkConnected
+            ) {
+                companionBridgeRepository.sendRemoteCommand(VeloLinkProtocol.ACTION_CLEAR_PHOTOS)
+            }
         }
     }
 
@@ -1772,6 +2078,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 remote.viaBluetooth -> MediaTransportSource.BLUETOOTH_LINK
                 else -> local.transportSource
             }
+            val sameTrackAsLocal = !remote.title.isNullOrBlank() &&
+                remote.title == local.trackTitle
             return MediaPlayerUiState(
                 hasNotificationAccess = true,
                 bluetoothDeviceName = bridge.connectedPeerName ?: local.bluetoothDeviceName,
@@ -1783,7 +2091,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 trackTitle = remote.title ?: local.trackTitle,
                 trackArtist = remote.artist ?: local.trackArtist,
                 trackAlbum = remote.album ?: local.trackAlbum,
-                albumArt = remote.albumArt ?: local.albumArt,
+                albumArt = remote.albumArt ?: if (sameTrackAsLocal) local.albumArt else null,
                 isPlaying = remote.isPlaying,
                 positionMs = remote.positionMs,
                 lastPositionUpdateTimeMs = remote.lastUpdatedElapsedMs,

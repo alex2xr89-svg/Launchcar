@@ -132,6 +132,13 @@
     <string name="maps_route_unavailable">Sin ruta vehicular</string>
     <string name="maps_clear_route_cd">Quitar ruta</string>
     <string name="maps_route_hint_no_gps">Sin GPS para trazar ruta</string>
+    <string name="maps_route_from_phone">Desde Velo Link</string>
+    <string name="maps_route_send_to_car">Enviar al estéreo</string>
+    <string name="maps_route_sent_to_car">Ruta enviada</string>
+    <string name="maps_origin_gps_chip">Origen: Mi GPS</string>
+    <string name="maps_origin_placeholder">Punto de salida (opcional)…</string>
+    <string name="maps_origin_clear_cd">Usar mi ubicación GPS</string>
+    <string name="maps_route_options_count">%1$d opciones</string>
     <string name="maps_api_key_missing">Agrega MAPS_API_KEY en Secrets para ver el mapa</string>
     <string name="maps_play_services_missing">Google Maps requiere Google Play Services en este dispositivo.</string>
     <string name="odometer_card_title">Odómetro GPS</string>
@@ -397,4 +404,10 @@
     <string name="settings_eq_enabled_desc">Aplica preajustes, refuerzo de graves y bandas de frecuencia al audio</string>
     <string name="settings_eq_reset_flat">Restablecer plano</string>
     <string name="settings_notif_refresh">Actualizar</string>
+    <string name="link_photos_title">Fotos en el estéreo</string>
+    <string name="link_photos_desc">Elige fotos en tu teléfono para guardarlas y mostrarlas en la tarjeta de fotos del auto</string>
+    <string name="link_photos_count_format">%1$d/%2$d fotos guardadas</string>
+    <string name="link_photos_pick_button">Elegir fotos</string>
+    <string name="link_photos_send_button">Enviar al estéreo</string>
+    <string name="link_photos_clear_button">Limpiar</string>
 </resources>

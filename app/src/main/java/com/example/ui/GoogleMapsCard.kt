@@ -32,9 +32,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Directions
@@ -44,7 +47,9 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TripOrigin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -91,7 +96,10 @@ import androidx.compose.foundation.rememberScrollState
 import com.example.R
 import com.example.launcher.CarMapsUiState
 import com.example.launcher.GpsActiveSource
+import com.example.launcher.MapSearchResult
+import com.example.launcher.MapTileRepository
 import com.example.ui.theme.effectiveCardSurfaceColor
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
@@ -118,6 +126,12 @@ fun GoogleMapsCard(
     onRefreshLocation: () -> Unit,
     onOpenNavigation: () -> Unit,
     onFollowGpsToggle: (Boolean) -> Unit = {},
+    isLinkConnected: Boolean = false,
+    onSelectRouteOption: (Int) -> Unit = {},
+    onSelectSearchSuggestion: (MapSearchResult) -> Unit = {},
+    onSetTripOrigin: (String) -> Unit = {},
+    onClearTripOrigin: () -> Unit = {},
+    onSendRouteToCar: () -> Unit = {},
     onStartMove: () -> Unit,
     onDragMove: (Float, Float) -> Unit,
     onEndMove: () -> Unit,
@@ -150,7 +164,18 @@ fun GoogleMapsCard(
     val currentOnCloseOptions by rememberUpdatedState(onCloseOptions)
 
     var searchInput by remember(mapsState.searchQuery) { mutableStateOf(mapsState.searchQuery) }
+    var originInput by remember(mapsState.tripOriginLabel) { mutableStateOf(mapsState.tripOriginLabel.orEmpty()) }
+    var isOriginExpanded by remember { mutableStateOf(false) }
     var isSearchBarExpanded by remember { mutableStateOf(false) }
+    var showRouteSentFeedback by remember { mutableStateOf(false) }
+
+    LaunchedEffect(mapsState.routeSentNonce) {
+        if (mapsState.routeSentNonce > 0) {
+            showRouteSentFeedback = true
+            delay(2000L)
+            showRouteSentFeedback = false
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -591,14 +616,209 @@ fun GoogleMapsCard(
                             }
                         }
 
-                        // Quick 1-tap nearby route presets for drivers
+                        // Optional Origin input for planning trips between any two places
+                        if (isOriginExpanded) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((36f * scale).dp.coerceAtLeast(34.dp))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TripOrigin,
+                                        contentDescription = null,
+                                        tint = Color(0xFF22C55E),
+                                        modifier = Modifier.size((16f * scale).dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (originInput.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.maps_origin_placeholder),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = originInput,
+                                            onValueChange = { originInput = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodySmall.copy(
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                            keyboardActions = KeyboardActions(
+                                                onSearch = {
+                                                    focusManager.clearFocus()
+                                                    onSetTripOrigin(originInput)
+                                                    isOriginExpanded = false
+                                                }
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("maps_origin_input")
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            originInput = ""
+                                            onClearTripOrigin()
+                                            isOriginExpanded = false
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(28.dp)
+                                            .testTag("maps_origin_clear_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.maps_origin_clear_cd),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onSetTripOrigin(originInput)
+                                            isOriginExpanded = false
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(28.dp)
+                                            .testTag("maps_origin_submit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = stringResource(R.string.maps_search_cd),
+                                            tint = Color(0xFF22C55E),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Selectable place suggestions when Nominatim returns multiple matches
+                        if (mapsState.searchSuggestions.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("maps_search_suggestions_list")
+                            ) {
+                                Column {
+                                    mapsState.searchSuggestions.take(4).forEachIndexed { idx, place ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .minimumInteractiveComponentSize()
+                                                .clickable {
+                                                    searchInput = place.displayName
+                                                    focusManager.clearFocus()
+                                                    onSelectSearchSuggestion(place)
+                                                    isSearchBarExpanded = false
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .testTag("maps_suggestion_item_$idx"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Place,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = place.displayName,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (place.subtitle.isNotBlank()) {
+                                                    Text(
+                                                        text = place.subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Origin chip + Quick 1-tap nearby route presets for drivers
                         val quickPresets = listOf("Gasolinera", "Hospital", "Taller", "Estacionamiento")
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Surface(
+                                onClick = { isOriginExpanded = !isOriginExpanded },
+                                color = if (mapsState.tripOriginLabel != null) {
+                                    Color(0xFF22C55E).copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                                },
+                                shape = CircleShape,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (mapsState.tripOriginLabel != null) Color(0xFF22C55E)
+                                    else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("maps_origin_toggle_chip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TripOrigin,
+                                        contentDescription = null,
+                                        tint = if (mapsState.tripOriginLabel != null) Color(0xFF22C55E)
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = mapsState.tripOriginLabel ?: stringResource(R.string.maps_origin_gps_chip),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
                             quickPresets.forEach { preset ->
                                 Surface(
                                     onClick = {
@@ -618,6 +838,126 @@ fun GoogleMapsCard(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Route options strip to compare fastest/shortest/alternative routes & send to car stereo
+                if (mapsState.routeOptions.isNotEmpty() || (isLinkConnected && mapsState.destinationLat != null)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("maps_route_options_strip"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        mapsState.routeOptions.forEach { option ->
+                            val isSelected = option.index == mapsState.selectedRouteIndex
+                            val chipSummary = MapTileRepository.formatRouteSummary(
+                                option.distanceMeters,
+                                option.durationSeconds
+                            )
+                            Surface(
+                                onClick = {
+                                    onBringToFront()
+                                    onSelectRouteOption(option.index)
+                                },
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("maps_route_option_${option.index}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (option.isFastest) Icons.Rounded.Bolt else Icons.Rounded.Route,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = option.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = chipSummary,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLinkConnected && mapsState.destinationLat != null) {
+                            Surface(
+                                onClick = {
+                                    onBringToFront()
+                                    onSendRouteToCar()
+                                },
+                                color = if (showRouteSentFeedback) {
+                                    Color(0xFF22C55E).copy(alpha = 0.22f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (showRouteSentFeedback) Color(0xFF22C55E)
+                                    else MaterialTheme.colorScheme.secondary
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("maps_send_route_to_car_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showRouteSentFeedback) Icons.Rounded.Check
+                                        else Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = stringResource(R.string.maps_route_send_to_car),
+                                        tint = if (showRouteSentFeedback) Color(0xFF22C55E)
+                                        else MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (showRouteSentFeedback) R.string.maps_route_sent_to_car
+                                            else R.string.maps_route_send_to_car
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (showRouteSentFeedback) Color(0xFF22C55E)
+                                        else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1
                                     )
                                 }
                             }

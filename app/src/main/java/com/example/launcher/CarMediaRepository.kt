@@ -26,7 +26,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import android.net.Uri
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 enum class MediaTransportSource {
     NONE,
@@ -114,8 +118,12 @@ class CarMediaRepository(private val context: Context) {
 
     private var activeController: MediaController? = null
     private var sessionsListenerRegistered = false
+    private val artExecutor = Executors.newSingleThreadExecutor()
     private var lastArtTrackKey: String = ""
+    private var lastArtUriKey: String = ""
     private var cachedArt: ImageBitmap? = null
+    private var cachedArtRawBitmap: Bitmap? = null
+    private val skipRefreshRunnables = mutableListOf<Runnable>()
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -325,16 +333,37 @@ class CarMediaRepository(private val context: Context) {
         val speed = playback?.playbackSpeed ?: 1f
 
         val trackKey = "${artist.orEmpty()}|${title.orEmpty()}|${album.orEmpty()}"
-        val artBitmap = if (trackKey == lastArtTrackKey && cachedArt != null) {
-            cachedArt
-        } else {
-            val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            val compact = rawArt?.let { scaleArtBitmapRgb565(it, 112) }
-            lastArtTrackKey = trackKey
-            cachedArt = compact
-            compact
+        val artUriString = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+
+        val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+        val artBitmap = when {
+            rawArt != null && (trackKey != lastArtTrackKey || cachedArt == null) -> {
+                val compact = scaleArtBitmapRgb565(rawArt, 384)
+                lastArtTrackKey = trackKey
+                lastArtUriKey = ""
+                cachedArt = compact
+                cachedArtRawBitmap = null
+                compact
+            }
+            trackKey == lastArtTrackKey && cachedArt != null -> cachedArt
+            else -> {
+                if (trackKey != lastArtTrackKey) {
+                    lastArtTrackKey = trackKey
+                    cachedArt = null
+                    cachedArtRawBitmap = null
+                    lastArtUriKey = ""
+                }
+                if (!artUriString.isNullOrBlank() && artUriString != lastArtUriKey) {
+                    lastArtUriKey = artUriString
+                    loadArtFromUriAsync(trackKey, artUriString)
+                }
+                cachedArt
+            }
         }
 
         val playing = playback?.state == PlaybackState.STATE_PLAYING
@@ -388,15 +417,48 @@ class CarMediaRepository(private val context: Context) {
         return finalBitmap.asImageBitmap()
     }
 
+    private fun loadArtFromUriAsync(expectedTrackKey: String, uriString: String) {
+        artExecutor.execute {
+            val decoded = runCatching {
+                val stream = if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
+                    val conn = (URL(uriString).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 4000
+                        readTimeout = 4000
+                        instanceFollowRedirects = true
+                    }
+                    if (conn.responseCode in 200..299) conn.inputStream else null
+                } else {
+                    context.contentResolver.openInputStream(Uri.parse(uriString))
+                }
+                stream?.use { input ->
+                    val opts = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeStream(input, null, opts)
+                }
+            }.getOrNull() ?: return@execute
+
+            val compact = scaleArtBitmapRgb565(decoded, 384)
+            mainHandler.post {
+                if (lastArtTrackKey == expectedTrackKey) {
+                    cachedArtRawBitmap = decoded
+                    cachedArt = compact
+                    _mediaState.update { it.copy(albumArt = compact) }
+                }
+            }
+        }
+    }
+
     /**
-     * Encodes the current active controller's album art into a lightweight JPEG (~3-6 KB)
+     * Encodes the current active controller's album art into a compact JPEG
      * for Bluetooth/Wi-Fi transmission to the car stereo.
      */
-    fun extractCompactArtJpegBytes(maxDim: Int = 96, quality: Int = 65): ByteArray? {
-        val metadata = activeController?.metadata ?: return null
-        val rawArt = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    fun extractCompactArtJpegBytes(maxDim: Int = 220, quality: Int = 72): ByteArray? {
+        val metadata = activeController?.metadata
+        val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: cachedArtRawBitmap
             ?: return null
 
         val width = rawArt.width.coerceAtLeast(1)
@@ -411,8 +473,8 @@ class CarMediaRepository(private val context: Context) {
         }
 
         return try {
-            ByteArrayOutputStream(4096).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 85), out)
+            ByteArrayOutputStream(8192).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(45, 85), out)
                 out.toByteArray()
             }
         } finally {
@@ -443,6 +505,7 @@ class CarMediaRepository(private val context: Context) {
         } else {
             dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
         }
+        schedulePostSkipArtRefresh()
     }
 
     fun skipPrevious() {
@@ -451,6 +514,28 @@ class CarMediaRepository(private val context: Context) {
             controller.transportControls.skipToPrevious()
         } else {
             dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        schedulePostSkipArtRefresh()
+    }
+
+    private fun schedulePostSkipArtRefresh() {
+        skipRefreshRunnables.forEach { mainHandler.removeCallbacks(it) }
+        skipRefreshRunnables.clear()
+        lastArtTrackKey = ""
+        lastArtUriKey = ""
+        cachedArt = null
+        cachedArtRawBitmap = null
+        listOf(350L, 900L, 1800L).forEach { delayMs ->
+            val runnable = Runnable {
+                val ctrl = activeController
+                if (ctrl != null) {
+                    syncFromController(ctrl)
+                } else {
+                    refreshSessions()
+                }
+            }
+            skipRefreshRunnables.add(runnable)
+            mainHandler.postDelayed(runnable, delayMs)
         }
     }
 
@@ -500,10 +585,14 @@ class CarMediaRepository(private val context: Context) {
     }
 
     fun release() {
+        skipRefreshRunnables.forEach { mainHandler.removeCallbacks(it) }
+        skipRefreshRunnables.clear()
         unregisterSessionListenerIfNeeded()
         activeController?.unregisterCallback(controllerCallback)
         activeController = null
         cachedArt = null
+        cachedArtRawBitmap = null
+        runCatching { artExecutor.shutdownNow() }
         runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
     }
 }

@@ -127,6 +127,111 @@ class PhotoRepository(private val context: Context) {
         }.take(MAX_PHOTOS)
     }
 
+    suspend fun encodePhotoForSyncJpegBytes(
+        path: String,
+        maxEdgePx: Int = SYNC_MAX_EDGE_PX,
+        quality: Int = SYNC_JPEG_QUALITY
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val file = File(path)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return@withContext null
+        return@withContext runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return@runCatching null
+
+            var sampleSize = 1
+            while ((srcW / sampleSize) > maxEdgePx * 2 || (srcH / sampleSize) > maxEdgePx * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+                ?: return@runCatching null
+            val longest = maxOf(decoded.width, decoded.height)
+            val scaled = if (longest > maxEdgePx) {
+                val scale = maxEdgePx.toFloat() / longest.toFloat()
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                decoded
+            }
+            try {
+                java.io.ByteArrayOutputStream(16_384).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(50, 88), out)
+                    out.toByteArray()
+                }
+            } finally {
+                if (scaled !== decoded && !scaled.isRecycled) scaled.recycle()
+                if (!decoded.isRecycled) decoded.recycle()
+            }
+        }.getOrNull()
+    }
+
+    suspend fun saveSyncedPhotoBytes(
+        id: String,
+        jpegBytes: ByteArray,
+        existingPaths: List<String>,
+        clearFirst: Boolean = false
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (jpegBytes.isEmpty()) return@withContext pruneMissingFiles(existingPaths)
+        photosDir.mkdirs()
+
+        val validCheck = runCatching {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, opts)
+            opts.outWidth > 0 && opts.outHeight > 0
+        }.getOrDefault(false)
+        if (!validCheck) return@withContext pruneMissingFiles(existingPaths)
+
+        val current = if (clearFirst) {
+            cachedPath = null
+            cachedBitmap = null
+            photosDir.listFiles()?.forEach { runCatching { it.delete() } }
+            mutableListOf()
+        } else {
+            pruneMissingFiles(existingPaths).toMutableList()
+        }
+
+        val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48)
+            .ifBlank { UUID.randomUUID().toString() }
+        val outFile = File(photosDir, "sync_${safeId}.jpg")
+        val wrote = runCatching {
+            FileOutputStream(outFile).use { fos ->
+                fos.write(jpegBytes)
+                fos.flush()
+            }
+            outFile.exists() && outFile.length() > 0L
+        }.getOrDefault(false)
+        if (!wrote) return@withContext current
+
+        // Refresh active cached bitmap if this exact file path was overwritten
+        if (cachedPath == outFile.absolutePath) {
+            cachedPath = null
+            cachedBitmap = null
+        }
+
+        val combined = (current.filterNot { it == outFile.absolutePath } + outFile.absolutePath).distinct()
+        val overflowCount = (combined.size - MAX_PHOTOS).coerceAtLeast(0)
+        if (overflowCount > 0) {
+            combined.take(overflowCount).forEach { evicted ->
+                runCatching { File(evicted).delete() }
+                if (cachedPath == evicted) {
+                    cachedPath = null
+                    cachedBitmap = null
+                }
+            }
+        }
+        combined.takeLast(MAX_PHOTOS)
+    }
+
     suspend fun importWallpaperFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
         val saved = copyDownscaledJpegToFile(
             uri = uri,
@@ -275,6 +380,8 @@ class PhotoRepository(private val context: Context) {
         const val MAX_PHOTOS = 15
         const val MAX_IMAGE_EDGE_PX = 960
         const val JPEG_QUALITY = 82
+        const val SYNC_MAX_EDGE_PX = 640
+        const val SYNC_JPEG_QUALITY = 72
         const val WALLPAPER_MAX_EDGE_PX = 1280
         const val WALLPAPER_JPEG_QUALITY = 86
         const val MIN_INTERVAL_SECONDS = 3

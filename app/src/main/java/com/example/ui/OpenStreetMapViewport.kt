@@ -164,17 +164,24 @@ fun OpenStreetMapViewport(
         val viewWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val viewHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-        // Automatically frame calculated routes cleanly inside the viewport
+        // Automatically frame calculated routes (including alternatives) cleanly inside the viewport
         LaunchedEffect(
             mapsState.routePoints,
+            mapsState.routeOptions.size,
+            mapsState.selectedRouteIndex,
             mapsState.refreshNonce,
             viewWidthPx,
             viewHeightPx
         ) {
-            if (mapsState.routePoints.size >= 2) {
+            val allPoints = if (mapsState.routeOptions.size > 1) {
+                mapsState.routeOptions.flatMap { it.points }
+            } else {
+                mapsState.routePoints
+            }
+            if (allPoints.size >= 2) {
                 val padPx = with(density) { 42.dp.toPx() }
                 val (fitCenter, fitZoom) = OsmMapMath.computeFitCamera(
-                    points = mapsState.routePoints,
+                    points = allPoints,
                     viewWidthPx = viewWidthPx,
                     viewHeightPx = viewHeightPx,
                     paddingPx = padPx
@@ -328,7 +335,36 @@ fun OpenStreetMapViewport(
                     )
                 }
 
-                // Draw driving route polyline
+                // Draw unselected alternative routes underneath so the driver can compare options
+                val altOuterColor = Color(0xFF1E293B).copy(alpha = 0.55f)
+                val altInnerColor = if (isDarkTheme || mapsState.isSatellite) {
+                    Color(0xFF94A3B8).copy(alpha = 0.72f)
+                } else {
+                    Color(0xFF64748B).copy(alpha = 0.75f)
+                }
+                if (mapsState.routeOptions.size > 1) {
+                    mapsState.routeOptions
+                        .filter { it.index != mapsState.selectedRouteIndex && it.points.size >= 2 }
+                        .forEach { alt ->
+                            val altPath = Path()
+                            alt.points.forEachIndexed { idx, (lat, lon) ->
+                                val p = project(lat, lon)
+                                if (idx == 0) altPath.moveTo(p.x, p.y) else altPath.lineTo(p.x, p.y)
+                            }
+                            drawPath(
+                                path = altPath,
+                                color = altOuterColor,
+                                style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                            drawPath(
+                                path = altPath,
+                                color = altInnerColor,
+                                style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
+                }
+
+                // Draw selected driving route polyline on top
                 if (mapsState.routePoints.size >= 2) {
                     val routePath = Path()
                     mapsState.routePoints.forEachIndexed { idx, (lat, lon) ->
@@ -345,10 +381,11 @@ fun OpenStreetMapViewport(
                         color = innerRouteColor,
                         style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
-                    // Start marker dot
+                    // Start marker dot (emerald green when custom trip origin is set)
                     val startPt = project(mapsState.routePoints.first().first, mapsState.routePoints.first().second)
-                    drawCircle(color = Color.White, radius = 6.dp.toPx(), center = startPt)
-                    drawCircle(color = innerRouteColor, radius = 4.dp.toPx(), center = startPt)
+                    val startDotColor = if (mapsState.tripOriginLat != null) Color(0xFF22C55E) else innerRouteColor
+                    drawCircle(color = Color.White, radius = 6.5.dp.toPx(), center = startPt)
+                    drawCircle(color = startDotColor, radius = 4.2.dp.toPx(), center = startPt)
                 }
 
                 // Draw destination marker
@@ -488,12 +525,19 @@ private fun BoxScope.OsmHudOverlay(
             val t = mapsState.routeDurationSeconds
             if (d != null && t != null) MapTileRepository.formatRouteSummary(d, t) else null
         }
+        val phoneTag = if (mapsState.routeReceivedFromPhone) {
+            stringResource(R.string.maps_route_from_phone)
+        } else {
+            null
+        }
         val subStatus = when {
+            routeSummary != null && phoneTag != null -> "$routeSummary · $phoneTag"
             routeSummary != null -> routeSummary
             mapsState.isLoadingRoute -> stringResource(R.string.maps_route_loading)
-            mapsState.latitude == null || mapsState.longitude == null ->
+            mapsState.tripOriginLat == null && (mapsState.latitude == null || mapsState.longitude == null) ->
                 stringResource(R.string.maps_route_hint_no_gps)
             mapsState.routeFailed -> stringResource(R.string.maps_route_unavailable)
+            phoneTag != null -> phoneTag
             else -> null
         }
 

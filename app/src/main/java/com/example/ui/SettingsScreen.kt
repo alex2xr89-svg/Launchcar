@@ -34,7 +34,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
@@ -110,6 +112,7 @@ import com.example.launcher.LauncherUiState
 import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
 import com.example.launcher.OfflinePackStatus
+import com.example.launcher.PhotoRepository
 import com.example.launcher.SpanishVoicePacksState
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherBackgroundStyle
@@ -166,6 +169,9 @@ fun SettingsScreen(
     onRefreshNotifications: () -> Unit = {},
     onClearChatNotifications: () -> Unit = {},
     onOpenChatApp: (ChatAppType) -> Boolean = { false },
+    onAddPhotos: (List<Uri>) -> Unit = {},
+    onSendPhotosToCar: () -> Unit = {},
+    onClearAllPhotos: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -826,6 +832,133 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    val linkPhotosPicker = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.PickMultipleVisualMedia(PhotoRepository.MAX_PHOTOS)
+                    ) { uris ->
+                        if (uris.isNotEmpty()) {
+                            onAddPhotos(uris)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            val activeThumb = uiState.photos.activeBitmap
+                            if (activeThumb != null) {
+                                Image(
+                                    bitmap = activeThumb,
+                                    contentDescription = stringResource(R.string.link_photos_title),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.link_photos_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.link_photos_count_format,
+                                        uiState.photos.photoPaths.size,
+                                        PhotoRepository.MAX_PHOTOS
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = stringResource(R.string.link_photos_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        SimpleFlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    linkPhotosPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_link_pick_photos_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = stringResource(R.string.link_photos_pick_button))
+                            }
+
+                            if (uiState.photos.photoPaths.isNotEmpty() && uiState.companionBridge.isAnyLinkConnected) {
+                                OutlinedButton(
+                                    onClick = onSendPhotosToCar,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_link_send_photos_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = stringResource(R.string.link_photos_send_button))
+                                }
+                            }
+
+                            if (uiState.photos.photoPaths.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = onClearAllPhotos,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_link_clear_photos_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = stringResource(R.string.link_photos_clear_button))
+                                }
+                            }
                         }
                     }
                 }

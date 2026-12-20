@@ -528,4 +528,83 @@ class DashboardUnitTest {
         assertEquals(OdometerBackgroundStyle.BLACK, OdometerBackgroundStyle.fromKey("black"))
         assertEquals(OdometerBackgroundStyle.SYSTEM, OdometerBackgroundStyle.fromKey("invalid"))
     }
+
+    @Test
+    fun `velo link protocol encodes and decodes route updates and clear command`() {
+        val samplePoints = listOf(19.43260 to -99.13320, 19.43510 to -99.14100, 19.42890 to -99.16760)
+        val poly = MapTileRepository.encodeGooglePolyline(samplePoints)
+        assertTrue(poly.isNotEmpty())
+        val decodedPts = MapTileRepository.decodeGooglePolyline(poly)
+        assertEquals(samplePoints.size, decodedPts.size)
+        samplePoints.zip(decodedPts).forEach { (expected, actual) ->
+            assertEquals(expected.first, actual.first, 0.0001)
+            assertEquals(expected.second, actual.second, 0.0001)
+        }
+
+        val packet = VeloLinkPacket.RouteUpdate(
+            destinationName = "Ángel de la Independencia",
+            destLat = 19.427025,
+            destLon = -99.167665,
+            originLat = 19.432608,
+            originLon = -99.133209,
+            originName = "Zócalo",
+            distanceMeters = 5240.5,
+            durationSeconds = 910.0,
+            routeIndex = 1,
+            label = "Más corta",
+            polyline = poly,
+            clear = false
+        )
+        val encoded = VeloLinkProtocol.encode(packet)
+        val decoded = VeloLinkProtocol.decode(encoded) as? VeloLinkPacket.RouteUpdate
+        assertNotNull(decoded)
+        assertEquals(packet.destinationName, decoded!!.destinationName)
+        assertEquals(packet.destLat, decoded.destLat, 0.00001)
+        assertEquals(packet.destLon, decoded.destLon, 0.00001)
+        assertEquals(packet.originLat!!, decoded.originLat!!, 0.00001)
+        assertEquals(packet.originLon!!, decoded.originLon!!, 0.00001)
+        assertEquals("Zócalo", decoded.originName)
+        assertEquals(1, decoded.routeIndex)
+        assertEquals("Más corta", decoded.label)
+        assertEquals(poly, decoded.polyline)
+        assertFalse(decoded.clear)
+
+        val clearPacket = VeloLinkPacket.RouteUpdate(destinationName = "", destLat = 0.0, destLon = 0.0, clear = true)
+        val decodedClear = VeloLinkProtocol.decode(VeloLinkProtocol.encode(clearPacket)) as? VeloLinkPacket.RouteUpdate
+        assertNotNull(decodedClear)
+        assertTrue(decodedClear!!.clear)
+
+        val clearCmd = VeloLinkPacket.RemoteCommand(action = VeloLinkProtocol.ACTION_CLEAR_ROUTE)
+        val decodedCmd = VeloLinkProtocol.decode(VeloLinkProtocol.encode(clearCmd)) as? VeloLinkPacket.RemoteCommand
+        assertEquals(VeloLinkProtocol.ACTION_CLEAR_ROUTE, decodedCmd!!.action)
+    }
+
+    @Test
+    fun `osrm multi route parser sorts fastest first and labels shortest alternative`() {
+        val sampleMultiOsrm = """
+            {
+              "code": "Ok",
+              "routes": [
+                {
+                  "geometry": {"coordinates": [[-99.13, 19.43], [-99.15, 19.44], [-99.17, 19.43]], "type": "LineString"},
+                  "distance": 4200.0,
+                  "duration": 900.0
+                },
+                {
+                  "geometry": {"coordinates": [[-99.13, 19.43], [-99.14, 19.45], [-99.17, 19.43]], "type": "LineString"},
+                  "distance": 5100.0,
+                  "duration": 660.0
+                }
+              ]
+            }
+        """.trimIndent()
+        val options = MapTileRepository.parseOsrmRoutesJson(sampleMultiOsrm)
+        assertEquals(2, options.size)
+        assertEquals("Más rápida", options[0].label)
+        assertTrue(options[0].isFastest)
+        assertEquals(660.0, options[0].durationSeconds, 0.1)
+        assertEquals("Más corta", options[1].label)
+        assertTrue(options[1].isShortest)
+        assertEquals(4200.0, options[1].distanceMeters, 0.1)
+    }
 }
