@@ -617,4 +617,46 @@ class DashboardUnitTest {
         assertEquals(listOf("Hola", "", ""), LyricsTranslationRepository.normalizeTranslatedLines(listOf("Hola"), 3))
         assertEquals(emptyList<String>(), LyricsTranslationRepository.normalizeTranslatedLines(exact, 0))
     }
+
+    @Test
+    fun `companion bridge ranks hotspot and wifi ipv4 interfaces ahead of cellular and vpn`() {
+        val candidates = listOf(
+            "rmnet_data0" to "10.12.34.56",
+            "tun0" to "10.8.0.2",
+            "wlan0" to "192.168.1.42",
+            "ap0" to "192.168.43.1"
+        )
+        val sorted = candidates.sortedBy { (iface, ip) ->
+            com.example.launcher.CompanionBridgeRepository.rankIpv4Interface(iface, ip)
+        }.map { it.second }
+        assertEquals(listOf("192.168.43.1", "192.168.1.42", "10.8.0.2", "10.12.34.56"), sorted)
+    }
+
+    @Test
+    fun `companion bridge parses host with optional port and validates private lan ipv4`() {
+        assertEquals(
+            "192.168.43.1" to 47471,
+            com.example.launcher.CompanionBridgeRepository.parseHostAndPort("192.168.43.1")
+        )
+        assertEquals(
+            "192.168.43.1" to 47471,
+            com.example.launcher.CompanionBridgeRepository.parseHostAndPort("  192.168.43.1:47471  ")
+        )
+        assertEquals(
+            "192.168.1.25" to 50000,
+            com.example.launcher.CompanionBridgeRepository.parseHostAndPort("http://192.168.1.25:50000/status")
+        )
+        assertEquals(
+            "10.0.0.5" to 47471,
+            com.example.launcher.CompanionBridgeRepository.parseHostAndPort("10.0.0.5:invalid")
+        )
+        assertNull(com.example.launcher.CompanionBridgeRepository.parseHostAndPort("   "))
+
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("192.168.43.1"))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("10.0.0.1"))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("172.20.10.1"))
+        assertFalse(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("8.8.8.8"))
+        assertFalse(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("172.32.0.1"))
+        assertFalse(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("not-an-ip"))
+    }
 }

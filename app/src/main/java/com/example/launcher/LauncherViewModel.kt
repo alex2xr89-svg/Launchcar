@@ -836,6 +836,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val originalTexts = available.lines.map { it.text }
         lyricsTranslationJob = viewModelScope.launch {
             try {
+                if (ensureFirebaseInitialized(appContext) == null) {
+                    val latest = lyricsStateFlow.value
+                    if (latest is LyricsUiState.Available && latest.trackKey == trackKey) {
+                        lyricsStateFlow.value = latest.copy(
+                            isTranslating = false,
+                            translationError = "Firebase no está inicializado en esta instalación."
+                        )
+                    }
+                    return@launch
+                }
                 val translated = lyricsTranslationRepository.translateLyricsToSpanish(
                     trackKey = trackKey,
                     originalLines = originalTexts,
@@ -2499,6 +2509,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
 
             try {
+                if (ensureFirebaseInitialized(appContext) == null) {
+                    voiceSpeechManager.setThinking(false)
+                    val localFallback = LocalVoiceCommandParser.parse(trimmed, _uiState.value)
+                    if (localFallback != null) {
+                        applyVoicePlan(trimmed, localFallback, isLocalOffline = true)
+                    } else {
+                        appendVoiceError(
+                            trimmed,
+                            "Firebase no está inicializado en esta instalación."
+                        )
+                    }
+                    return@launch
+                }
                 val contextSnapshot = VoiceCommandContextBuilder.build(currentSnapshot)
                 val plan = voiceAssistantRepository.interpretCommand(
                     userText = trimmed,

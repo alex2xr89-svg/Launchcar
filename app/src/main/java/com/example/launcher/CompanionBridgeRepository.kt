@@ -7,15 +7,25 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +53,7 @@ import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class CompanionDeviceRole(val key: String) {
     CAR_RECEIVER("car_receiver"),
@@ -115,10 +126,15 @@ data class CompanionBridgeUiState(
     val isBluetoothServerListening: Boolean = false,
     val isWifiConnected: Boolean = false,
     val isBluetoothConnected: Boolean = false,
+    val isNsdRegistered: Boolean = false,
+    val isNsdDiscovering: Boolean = false,
     val connectedPeerName: String? = null,
+    val localBluetoothName: String? = null,
     val localIpAddresses: List<String> = emptyList(),
     val discoveredCarHost: String? = null,
     val pairedBluetoothDevices: List<PairedBluetoothDeviceInfo> = emptyList(),
+    val lastWifiError: String? = null,
+    val lastBtError: String? = null,
     val packetsSent: Long = 0L,
     val packetsReceived: Long = 0L
 ) {
@@ -132,16 +148,111 @@ data class CompanionBridgeUiState(
 class CompanionBridgeRepository(private val context: Context) {
 
     companion object {
+        private const val TAG = "VeloLinkBridge"
         const val WIFI_PORT = 47471
         const val NSD_SERVICE_TYPE = "_velo._tcp."
         const val NSD_SERVICE_NAME = "VeloAuto"
         val VELO_BT_UUID: UUID = UUID.fromString("a9c6d2e0-7c4b-4b88-9b7a-5e2b8f64c101")
+
+        internal fun rankIpv4Interface(interfaceName: String, ip: String): Int {
+            val name = interfaceName.lowercase()
+            val ifaceScore = when {
+                name.startsWith("ap") || name.startsWith("softap") || name.startsWith("swlan") -> 0
+                name.startsWith("wlan") || name.startsWith("wifi") -> 1
+                name.startsWith("p2p") || name.startsWith("rndis") || name.startsWith("usb") -> 2
+                name.startsWith("eth") -> 3
+                name.startsWith("tun") || name.startsWith("ppp") -> 8
+                name.startsWith("rmnet") || name.startsWith("ccmni") -> 9
+                else -> 5
+            }
+            val ipScore = when {
+                ip.startsWith("192.168.") -> 0
+                ip.startsWith("10.") -> 1
+                ip.startsWith("172.") -> 2
+                else -> 4
+            }
+            return ifaceScore * 10 + ipScore
+        }
+
+        internal fun parseHostAndPort(raw: String, defaultPort: Int = WIFI_PORT): Pair<String, Int>? {
+            var cleaned = raw.trim()
+            if (cleaned.isEmpty()) return null
+            cleaned = cleaned
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .removePrefix("tcp://")
+                .substringBefore("/")
+                .trim()
+            if (cleaned.isEmpty()) return null
+
+            val lastColon = cleaned.lastIndexOf(':')
+            return if (lastColon > 0 && lastColon < cleaned.length - 1 && cleaned.indexOf(':') == lastColon) {
+                val hostPart = cleaned.substring(0, lastColon).trim()
+                val portPart = cleaned.substring(lastColon + 1).trim().toIntOrNull()
+                if (hostPart.isEmpty()) {
+                    null
+                } else {
+                    val safePort = portPart?.takeIf { it in 1..65535 } ?: defaultPort
+                    hostPart to safePort
+                }
+            } else {
+                cleaned.trimEnd(':') to defaultPort
+            }
+        }
+
+        internal fun isPrivateLanIpv4(ip: String): Boolean {
+            val parts = ip.trim().split('.')
+            if (parts.size != 4) return false
+            val nums = parts.map { it.toIntOrNull() ?: return false }
+            if (nums.any { it !in 0..255 }) return false
+            return nums[0] == 10 ||
+                (nums[0] == 192 && nums[1] == 168) ||
+                (nums[0] == 172 && nums[1] in 16..31)
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager?.adapter
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private val nsdResolving = AtomicBoolean(false)
+    private var monitorsRegistered = false
+
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (state == BluetoothAdapter.STATE_ON) {
+                retryTransports(forceRestart = false)
+            } else if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                refreshAdapterAndDevices()
+            }
+        }
+    }
+
+    private val wifiNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            scope.launch {
+                delay(400L)
+                if (currentRole != CompanionDeviceRole.OFF) {
+                    refreshAdapterAndDevices()
+                    if (currentRole == CompanionDeviceRole.CAR_RECEIVER && !_bridgeState.value.isNsdRegistered) {
+                        registerNsdService()
+                    } else if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isNsdDiscovering) {
+                        startNsdDiscovery()
+                    }
+                    ensureMissingTransports()
+                }
+            }
+        }
+
+        override fun onLost(network: Network) {
+            refreshAdapterAndDevices()
+        }
+    }
 
     private val _bridgeState = MutableStateFlow(CompanionBridgeUiState())
     val bridgeState: StateFlow<CompanionBridgeUiState> = _bridgeState.asStateFlow()
@@ -175,9 +286,11 @@ class CompanionBridgeRepository(private val context: Context) {
     private var btServerJob: Job? = null
     private var wifiClientJob: Job? = null
     private var btClientJob: Job? = null
+    private var nsdRetryJob: Job? = null
 
     private var wifiServerSocket: ServerSocket? = null
     private var btServerSocket: BluetoothServerSocket? = null
+    private var preferInsecureBtListen: Boolean = false
 
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
@@ -209,10 +322,43 @@ class CompanionBridgeRepository(private val context: Context) {
         }
     }
 
+    private fun registerSystemMonitors() {
+        if (monitorsRegistered) return
+        monitorsRegistered = true
+        runCatching {
+            val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+            ContextCompat.registerReceiver(
+                context,
+                btStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        runCatching {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            connectivityManager?.registerNetworkCallback(request, wifiNetworkCallback)
+        }
+    }
+
+    private fun unregisterSystemMonitors() {
+        if (!monitorsRegistered) return
+        monitorsRegistered = false
+        runCatching { context.unregisterReceiver(btStateReceiver) }
+        runCatching { connectivityManager?.unregisterNetworkCallback(wifiNetworkCallback) }
+    }
+
     @SuppressLint("MissingPermission")
     fun refreshAdapterAndDevices() {
         val btPerm = hasBluetoothPermissions()
         val btEnabled = runCatching { bluetoothAdapter?.isEnabled == true }.getOrDefault(false)
+        val localBtName = if (btPerm && btEnabled) {
+            runCatching { bluetoothAdapter?.name?.takeIf { it.isNotBlank() } }.getOrNull()
+        } else {
+            null
+        }
         val paired = if (btPerm && btEnabled) {
             runCatching {
                 bluetoothAdapter?.bondedDevices.orEmpty()
@@ -232,6 +378,8 @@ class CompanionBridgeRepository(private val context: Context) {
             it.copy(
                 hasBluetoothPermission = btPerm,
                 isBluetoothAdapterEnabled = btEnabled,
+                isBluetoothServerListening = if (btPerm && btEnabled) it.isBluetoothServerListening else false,
+                localBluetoothName = localBtName,
                 pairedBluetoothDevices = paired,
                 localIpAddresses = ips
             )
@@ -243,6 +391,7 @@ class CompanionBridgeRepository(private val context: Context) {
         wifiHost: String,
         bluetoothAddress: String
     ) {
+        registerSystemMonitors()
         val normalizedHost = wifiHost.trim()
         val normalizedBt = bluetoothAddress.trim()
         val changed = role != currentRole ||
@@ -255,17 +404,52 @@ class CompanionBridgeRepository(private val context: Context) {
 
         refreshAdapterAndDevices()
 
-        if (!changed && role != CompanionDeviceRole.OFF) return
+        if (!changed && role != CompanionDeviceRole.OFF) {
+            // Even when settings did not change, ensure transports whose permissions or adapters
+            // became available after startup are started.
+            ensureMissingTransports()
+            return
+        }
 
         stopAllTransports()
-        _bridgeState.update { it.copy(role = role) }
+        _bridgeState.update {
+            it.copy(
+                role = role,
+                lastWifiError = null,
+                lastBtError = null
+            )
+        }
 
-        when (role) {
+        startTransportsForCurrentRole()
+    }
+
+    fun retryTransports(forceRestart: Boolean = false) {
+        registerSystemMonitors()
+        refreshAdapterAndDevices()
+        if (currentRole == CompanionDeviceRole.OFF) return
+        if (forceRestart) {
+            stopAllTransports()
+            _bridgeState.update {
+                it.copy(
+                    lastWifiError = null,
+                    lastBtError = null
+                )
+            }
+            startTransportsForCurrentRole()
+        } else {
+            ensureMissingTransports()
+        }
+    }
+
+    private fun startTransportsForCurrentRole() {
+        when (currentRole) {
             CompanionDeviceRole.CAR_RECEIVER -> {
+                acquireMulticastLock()
                 startWifiReceiver()
                 startBluetoothReceiver()
             }
             CompanionDeviceRole.PHONE_TRANSMITTER -> {
+                acquireMulticastLock()
                 startNsdDiscovery()
                 startWifiClientLoop()
                 startBluetoothClientLoop()
@@ -277,6 +461,39 @@ class CompanionBridgeRepository(private val context: Context) {
                 lastReceivedArtBitmap = null
                 lastReceivedArtTrackKey = ""
             }
+        }
+    }
+
+    private fun ensureMissingTransports() {
+        when (currentRole) {
+            CompanionDeviceRole.CAR_RECEIVER -> {
+                acquireMulticastLock()
+                if (wifiServerJob?.isActive != true) {
+                    startWifiReceiver()
+                } else if (!_bridgeState.value.isNsdRegistered) {
+                    registerNsdService()
+                }
+                if (btServerJob?.isActive != true) {
+                    startBluetoothReceiver()
+                }
+            }
+            CompanionDeviceRole.PHONE_TRANSMITTER -> {
+                acquireMulticastLock()
+                if (!_bridgeState.value.isNsdDiscovering) {
+                    startNsdDiscovery()
+                }
+                if (wifiClientJob?.isActive != true) {
+                    startWifiClientLoop()
+                }
+                if (btClientJob?.isActive != true &&
+                    hasBluetoothPermissions() &&
+                    bluetoothAdapter?.isEnabled == true &&
+                    targetBtAddress.isNotBlank()
+                ) {
+                    startBluetoothClientLoop()
+                }
+            }
+            CompanionDeviceRole.OFF -> Unit
         }
     }
 
@@ -292,20 +509,30 @@ class CompanionBridgeRepository(private val context: Context) {
 
     private fun startWifiReceiver() {
         registerNsdService()
+        wifiServerJob?.cancel()
         wifiServerJob = scope.launch {
             while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
                 var server: ServerSocket? = null
                 try {
-                    server = ServerSocket(WIFI_PORT).apply { reuseAddress = true }
+                    server = ServerSocket().apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(WIFI_PORT))
+                    }
                     wifiServerSocket = server
                     _bridgeState.update {
                         it.copy(
                             isWifiServerListening = true,
+                            lastWifiError = null,
                             localIpAddresses = readLocalIpv4Addresses()
                         )
                     }
                     while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
-                        val socket = server.accept()
+                        val socket = server.accept().apply {
+                            runCatching {
+                                tcpNoDelay = true
+                                keepAlive = true
+                            }
+                        }
                         launch {
                             handleSocketSession(
                                 input = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8), 4096),
@@ -316,9 +543,20 @@ class CompanionBridgeRepository(private val context: Context) {
                             )
                         }
                     }
-                } catch (_: Exception) {
-                    _bridgeState.update { it.copy(isWifiServerListening = false) }
-                    delay(2000L)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                        val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        Log.w(TAG, "Wi-Fi server error on port $WIFI_PORT: $msg")
+                        _bridgeState.update {
+                            it.copy(
+                                isWifiServerListening = false,
+                                lastWifiError = "Wi-Fi :$WIFI_PORT — $msg"
+                            )
+                        }
+                        delay(2000L)
+                    }
                 } finally {
                     runCatching { server?.close() }
                     wifiServerSocket = null
@@ -329,17 +567,77 @@ class CompanionBridgeRepository(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun startBluetoothReceiver() {
-        if (!hasBluetoothPermissions() || bluetoothAdapter?.isEnabled != true) {
-            _bridgeState.update { it.copy(isBluetoothServerListening = false) }
+        btServerJob?.cancel()
+        if (!hasBluetoothPermissions()) {
+            _bridgeState.update {
+                it.copy(
+                    isBluetoothServerListening = false,
+                    lastBtError = "Falta permiso Bluetooth cercano."
+                )
+            }
+            return
+        }
+        if (bluetoothAdapter == null) {
+            _bridgeState.update {
+                it.copy(
+                    isBluetoothServerListening = false,
+                    lastBtError = "Este dispositivo no tiene Bluetooth."
+                )
+            }
+            return
+        }
+        if (bluetoothAdapter.isEnabled != true) {
+            _bridgeState.update {
+                it.copy(
+                    isBluetoothServerListening = false,
+                    lastBtError = "Bluetooth está apagado."
+                )
+            }
             return
         }
         btServerJob = scope.launch {
             while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                if (!hasBluetoothPermissions() || bluetoothAdapter.isEnabled != true) {
+                    _bridgeState.update {
+                        it.copy(
+                            isBluetoothServerListening = false,
+                            lastBtError = if (!hasBluetoothPermissions()) {
+                                "Falta permiso Bluetooth cercano."
+                            } else {
+                                "Bluetooth está apagado."
+                            }
+                        )
+                    }
+                    break
+                }
                 var server: BluetoothServerSocket? = null
+                val usedInsecure = preferInsecureBtListen
                 try {
-                    server = bluetoothAdapter.listenUsingRfcommWithServiceRecord("VeloLink", VELO_BT_UUID)
+                    server = if (usedInsecure) {
+                        try {
+                            bluetoothAdapter.listenUsingInsecureRfcommWithServiceRecord("VeloLink", VELO_BT_UUID)
+                        } catch (insecureErr: Exception) {
+                            Log.w(TAG, "Insecure RFCOMM listen failed; falling back to secure RFCOMM.", insecureErr)
+                            preferInsecureBtListen = false
+                            bluetoothAdapter.listenUsingRfcommWithServiceRecord("VeloLink", VELO_BT_UUID)
+                        }
+                    } else {
+                        try {
+                            bluetoothAdapter.listenUsingRfcommWithServiceRecord("VeloLink", VELO_BT_UUID)
+                        } catch (secureErr: Exception) {
+                            Log.w(TAG, "Secure RFCOMM listen failed; falling back to insecure RFCOMM.", secureErr)
+                            preferInsecureBtListen = true
+                            bluetoothAdapter.listenUsingInsecureRfcommWithServiceRecord("VeloLink", VELO_BT_UUID)
+                        }
+                    }
                     btServerSocket = server
-                    _bridgeState.update { it.copy(isBluetoothServerListening = true) }
+                    _bridgeState.update {
+                        it.copy(
+                            isBluetoothServerListening = true,
+                            lastBtError = null
+                        )
+                    }
+                    Log.d(TAG, "Bluetooth server listening (insecure=$usedInsecure)")
                     while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
                         val socket: BluetoothSocket = server.accept()
                         val deviceName = runCatching { socket.remoteDevice?.name }.getOrNull()
@@ -353,9 +651,21 @@ class CompanionBridgeRepository(private val context: Context) {
                             )
                         }
                     }
-                } catch (_: Exception) {
-                    _bridgeState.update { it.copy(isBluetoothServerListening = false) }
-                    delay(2500L)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                        val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        Log.w(TAG, "Bluetooth server error (insecure=$usedInsecure): $msg; toggling mode")
+                        preferInsecureBtListen = !usedInsecure
+                        _bridgeState.update {
+                            it.copy(
+                                isBluetoothServerListening = false,
+                                lastBtError = "BT — $msg"
+                            )
+                        }
+                        delay(2000L)
+                    }
                 } finally {
                     runCatching { server?.close() }
                     btServerSocket = null
@@ -365,18 +675,27 @@ class CompanionBridgeRepository(private val context: Context) {
     }
 
     private fun startWifiClientLoop() {
+        wifiClientJob?.cancel()
         wifiClientJob = scope.launch {
             while (isActive && currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
-                val host = targetWifiHost.ifBlank { _bridgeState.value.discoveredCarHost.orEmpty() }
-                if (host.isBlank()) {
+                val rawTarget = targetWifiHost
+                    .ifBlank { _bridgeState.value.discoveredCarHost.orEmpty() }
+                    .ifBlank { readWifiGatewayIpv4().orEmpty() }
+                val target = parseHostAndPort(rawTarget, WIFI_PORT)
+                if (target == null) {
                     delay(1500L)
                     continue
                 }
+                val (host, port) = target
                 var socket: Socket? = null
                 try {
-                    socket = Socket()
-                    socket.connect(InetSocketAddress(host, WIFI_PORT), 3500)
+                    socket = Socket().apply {
+                        tcpNoDelay = true
+                        keepAlive = true
+                    }
+                    socket.connect(InetSocketAddress(host, port), 3500)
                     lastSentArtTrackKey = ""
+                    _bridgeState.update { it.copy(lastWifiError = null) }
                     handleSocketSession(
                         input = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8), 4096),
                         writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), 4096),
@@ -384,8 +703,15 @@ class CompanionBridgeRepository(private val context: Context) {
                         isWifi = true,
                         peerName = host
                     )
-                } catch (_: Exception) {
+                } catch (e: CancellationException) {
                     runCatching { socket?.close() }
+                    throw e
+                } catch (e: Exception) {
+                    runCatching { socket?.close() }
+                    if (isActive && currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                        val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        _bridgeState.update { it.copy(lastWifiError = "No conecta a $host:$port ($msg)") }
+                    }
                 }
                 delay(2500L)
             }
@@ -394,6 +720,7 @@ class CompanionBridgeRepository(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun startBluetoothClientLoop() {
+        btClientJob?.cancel()
         if (!hasBluetoothPermissions() || bluetoothAdapter?.isEnabled != true) return
         val addr = targetBtAddress.trim()
         if (addr.isBlank()) return
@@ -403,11 +730,23 @@ class CompanionBridgeRepository(private val context: Context) {
                 var socket: BluetoothSocket? = null
                 try {
                     val device: BluetoothDevice = bluetoothAdapter.getRemoteDevice(addr)
-                    socket = device.createRfcommSocketToServiceRecord(VELO_BT_UUID)
                     runCatching { bluetoothAdapter.cancelDiscovery() }
-                    socket.connect()
+                    socket = try {
+                        val secure = device.createRfcommSocketToServiceRecord(VELO_BT_UUID)
+                        socket = secure
+                        secure.connect()
+                        secure
+                    } catch (secureErr: Exception) {
+                        Log.w(TAG, "Secure RFCOMM connect failed; trying insecure RFCOMM.", secureErr)
+                        runCatching { socket?.close() }
+                        val insecure = device.createInsecureRfcommSocketToServiceRecord(VELO_BT_UUID)
+                        socket = insecure
+                        insecure.connect()
+                        insecure
+                    }
                     lastSentArtTrackKey = ""
                     val peerName = runCatching { device.name }.getOrNull() ?: addr
+                    _bridgeState.update { it.copy(lastBtError = null) }
                     handleSocketSession(
                         input = BufferedReader(InputStreamReader(socket.inputStream, StandardCharsets.UTF_8), 4096),
                         writer = BufferedWriter(OutputStreamWriter(socket.outputStream, StandardCharsets.UTF_8), 4096),
@@ -415,8 +754,15 @@ class CompanionBridgeRepository(private val context: Context) {
                         isWifi = false,
                         peerName = peerName
                     )
-                } catch (_: Exception) {
+                } catch (e: CancellationException) {
                     runCatching { socket?.close() }
+                    throw e
+                } catch (e: Exception) {
+                    runCatching { socket?.close() }
+                    if (isActive && currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                        val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        _bridgeState.update { it.copy(lastBtError = "BT no conecta ($msg)") }
+                    }
                 }
                 delay(3000L)
             }
@@ -430,8 +776,16 @@ class CompanionBridgeRepository(private val context: Context) {
         isWifi: Boolean,
         peerName: String?
     ) {
+        if (!peerName.isNullOrBlank()) {
+            val stale = activeWriters.filter { it.isWifi == isWifi && it.peerName == peerName }
+            for (old in stale) {
+                activeWriters.remove(old)
+                runCatching { old.closeable.close() }
+            }
+        }
         val entry = ActiveTransportWriter(isWifi, peerName, writer, closeable)
         activeWriters.add(entry)
+        Log.d(TAG, "Link connected (wifi=$isWifi, peer=${peerName ?: "unknown"})")
         updateConnectionFlags()
         if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
             flushQueuedAndRecentNotifications()
@@ -443,11 +797,21 @@ class CompanionBridgeRepository(private val context: Context) {
             while (true) {
                 val line = input.readLine() ?: break
                 if (line.isBlank()) continue
-                val packet = VeloLinkProtocol.decode(line) ?: continue
-                handleIncomingPacket(packet, isWifi)
+                val packet = VeloLinkProtocol.decode(line)
+                if (packet != null) {
+                    handleIncomingPacket(packet, isWifi)
+                } else if (VeloLinkProtocol.parseFlatJson(line)?.get("t") == "ping") {
+                    runCatching {
+                        synchronized(writer) {
+                            writer.write("{\"t\":\"pong\"}")
+                            writer.newLine()
+                            writer.flush()
+                        }
+                    }
+                }
             }
-        } catch (_: Exception) {
-            // Connection closed normally or dropped
+        } catch (e: Exception) {
+            Log.d(TAG, "Link session closed (wifi=$isWifi, peer=${peerName ?: "unknown"}): ${e.message}")
         } finally {
             activeWriters.remove(entry)
             runCatching { closeable.close() }
@@ -810,6 +1174,25 @@ class CompanionBridgeRepository(private val context: Context) {
         }
     }
 
+    private fun acquireMulticastLock() {
+        runCatching {
+            val lock = multicastLock ?: wifiManager?.createMulticastLock("VeloLinkNsdLock")?.apply {
+                setReferenceCounted(false)
+            }?.also { multicastLock = it }
+            if (lock != null && !lock.isHeld) {
+                lock.acquire()
+            }
+        }
+    }
+
+    private fun releaseMulticastLock() {
+        runCatching {
+            if (multicastLock?.isHeld == true) {
+                multicastLock?.release()
+            }
+        }
+    }
+
     private fun registerNsdService() {
         val manager = nsdManager ?: return
         unregisterNsdService()
@@ -819,14 +1202,34 @@ class CompanionBridgeRepository(private val context: Context) {
             port = WIFI_PORT
         }
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(info: NsdServiceInfo) = Unit
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+            override fun onServiceRegistered(info: NsdServiceInfo) {
+                _bridgeState.update { it.copy(isNsdRegistered = true) }
+            }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                Log.w(TAG, "NSD registration failed: code=$errorCode")
+                _bridgeState.update { it.copy(isNsdRegistered = false) }
+                if (currentRole == CompanionDeviceRole.CAR_RECEIVER && nsdRetryJob?.isActive != true) {
+                    nsdRetryJob = scope.launch {
+                        delay(1500L)
+                        if (currentRole == CompanionDeviceRole.CAR_RECEIVER && !_bridgeState.value.isNsdRegistered) {
+                            registerNsdService()
+                        }
+                    }
+                }
+            }
+            override fun onServiceUnregistered(info: NsdServiceInfo) {
+                _bridgeState.update { it.copy(isNsdRegistered = false) }
+            }
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                _bridgeState.update { it.copy(isNsdRegistered = false) }
+            }
         }
         registrationListener = listener
         runCatching {
             manager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure {
+            Log.w(TAG, "registerService threw exception", it)
+            _bridgeState.update { state -> state.copy(isNsdRegistered = false) }
         }
     }
 
@@ -834,39 +1237,71 @@ class CompanionBridgeRepository(private val context: Context) {
         val manager = nsdManager ?: return
         val listener = registrationListener ?: return
         registrationListener = null
+        _bridgeState.update { it.copy(isNsdRegistered = false) }
         runCatching { manager.unregisterService(listener) }
     }
 
     private fun startNsdDiscovery() {
         val manager = nsdManager ?: return
         stopNsdDiscovery()
+        nsdResolving.set(false)
         val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(regType: String) = Unit
+            override fun onDiscoveryStarted(regType: String) {
+                _bridgeState.update { it.copy(isNsdDiscovering = true) }
+            }
             override fun onServiceFound(service: NsdServiceInfo) {
                 if (service.serviceType.contains("_velo") &&
                     service.serviceName.contains(NSD_SERVICE_NAME, ignoreCase = true)
                 ) {
+                    if (!nsdResolving.compareAndSet(false, true)) return
                     @Suppress("DEPRECATION")
                     runCatching {
                         manager.resolveService(service, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                                nsdResolving.set(false)
+                            }
                             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                nsdResolving.set(false)
                                 @Suppress("DEPRECATION")
                                 val host = serviceInfo.host?.hostAddress ?: return
                                 _bridgeState.update { it.copy(discoveredCarHost = host) }
                             }
                         })
+                    }.onFailure {
+                        nsdResolving.set(false)
                     }
                 }
             }
-            override fun onServiceLost(service: NsdServiceInfo) = Unit
-            override fun onDiscoveryStopped(serviceType: String) = Unit
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onServiceLost(service: NsdServiceInfo) {
+                if (service.serviceName.contains(NSD_SERVICE_NAME, ignoreCase = true)) {
+                    _bridgeState.update { it.copy(discoveredCarHost = null) }
+                }
+            }
+            override fun onDiscoveryStopped(serviceType: String) {
+                _bridgeState.update { it.copy(isNsdDiscovering = false) }
+            }
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                Log.w(TAG, "NSD discovery start failed: code=$errorCode")
+                _bridgeState.update { it.copy(isNsdDiscovering = false) }
+                if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && nsdRetryJob?.isActive != true) {
+                    nsdRetryJob = scope.launch {
+                        delay(1800L)
+                        if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isNsdDiscovering) {
+                            startNsdDiscovery()
+                        }
+                    }
+                }
+            }
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                _bridgeState.update { it.copy(isNsdDiscovering = false) }
+            }
         }
         discoveryListener = listener
         runCatching {
             manager.discoverServices(NSD_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure {
+            Log.w(TAG, "discoverServices threw exception", it)
+            _bridgeState.update { state -> state.copy(isNsdDiscovering = false) }
         }
     }
 
@@ -874,6 +1309,8 @@ class CompanionBridgeRepository(private val context: Context) {
         val manager = nsdManager ?: return
         val listener = discoveryListener ?: return
         discoveryListener = null
+        nsdResolving.set(false)
+        _bridgeState.update { it.copy(isNsdDiscovering = false) }
         runCatching { manager.stopServiceDiscovery(listener) }
     }
 
@@ -882,13 +1319,16 @@ class CompanionBridgeRepository(private val context: Context) {
         btServerJob?.cancel()
         wifiClientJob?.cancel()
         btClientJob?.cancel()
+        nsdRetryJob?.cancel()
         wifiServerJob = null
         btServerJob = null
         wifiClientJob = null
         btClientJob = null
+        nsdRetryJob = null
 
         unregisterNsdService()
         stopNsdDiscovery()
+        releaseMulticastLock()
 
         runCatching { wifiServerSocket?.close() }
         runCatching { btServerSocket?.close() }
@@ -906,6 +1346,8 @@ class CompanionBridgeRepository(private val context: Context) {
                 isBluetoothServerListening = false,
                 isWifiConnected = false,
                 isBluetoothConnected = false,
+                isNsdRegistered = false,
+                isNsdDiscovering = false,
                 connectedPeerName = null
             )
         }
@@ -917,16 +1359,41 @@ class CompanionBridgeRepository(private val context: Context) {
                 ?.toList()
                 .orEmpty()
                 .filter { it.isUp && !it.isLoopback }
-                .flatMap { it.inetAddresses.toList() }
-                .filterIsInstance<Inet4Address>()
-                .mapNotNull { it.hostAddress }
+                .flatMap { iface ->
+                    val name = iface.name.orEmpty()
+                    iface.inetAddresses.toList()
+                        .filterIsInstance<Inet4Address>()
+                        .mapNotNull { addr -> addr.hostAddress?.let { ip -> name to ip } }
+                }
+                .sortedBy { (ifaceName, ip) -> rankIpv4Interface(ifaceName, ip) }
+                .map { it.second }
                 .distinct()
                 .take(3)
         }.getOrDefault(emptyList())
     }
 
+    private fun readWifiGatewayIpv4(): String? {
+        return runCatching {
+            val cm = connectivityManager ?: return@runCatching null
+            val active = cm.activeNetwork ?: return@runCatching null
+            val caps = cm.getNetworkCapabilities(active) ?: return@runCatching null
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@runCatching null
+            val linkProps = cm.getLinkProperties(active) ?: return@runCatching null
+            val gateway = linkProps.routes
+                .firstOrNull { route ->
+                    route.isDefaultRoute && route.gateway is Inet4Address
+                }
+                ?.gateway?.hostAddress
+                ?.takeIf { isPrivateLanIpv4(it) }
+                ?: return@runCatching null
+            val ownIps = readLocalIpv4Addresses()
+            if (gateway in ownIps) null else gateway
+        }.getOrNull()
+    }
+
     fun release() {
         currentRole = CompanionDeviceRole.OFF
+        unregisterSystemMonitors()
         stopAllTransports()
         scope.cancel()
     }

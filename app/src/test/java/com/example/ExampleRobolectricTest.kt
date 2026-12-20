@@ -62,6 +62,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `ensureFirebaseInitialized returns default firebase app`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = com.example.launcher.ensureFirebaseInitialized(context)
+    assertNotNull("Expected default FirebaseApp to be initialized", app)
+    assertEquals(
+      "1:616916206478:android:4e54cf626d78f85baa1adf",
+      app!!.options.applicationId
+    )
+    assertEquals(app.name, com.google.firebase.FirebaseApp.getInstance().name)
+  }
+
+  @Test
   fun `app entry normalizes diacritics for fast search`() {
     val entry = AppEntry(
       packageName = "com.example.cam",

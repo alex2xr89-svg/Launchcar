@@ -412,4 +412,6 @@
     <string name="link_photos_pick_button">Elegir fotos</string>
     <string name="link_photos_send_button">Enviar al estéreo</string>
     <string name="link_photos_clear_button">Limpiar</string>
+    <string name="link_retry_button">Reintentar</string>
+    <string name="link_open_bt_button">Activar BT</string>
 </resources>

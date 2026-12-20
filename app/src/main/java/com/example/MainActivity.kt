@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         hideSystemStatusBar()
         viewModel.refreshDefaultHomeStatus()
+        viewModel.refreshCompanionBridge()
         viewModel.startGpsSpeedTracking()
         viewModel.onVoiceForegroundChanged(true)
     }
@@ -552,6 +553,7 @@ private fun VeloLauncherRoot(
                     onSetCompanionBtAddress = viewModel::setCompanionBtAddress,
                     onSetGpsSourceMode = viewModel::setGpsSourceMode,
                     onRefreshCompanionBridge = viewModel::refreshCompanionBridge,
+                    onRetryCompanionBridge = viewModel::retryCompanionBridge,
                     onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
                     onUnhideApp = viewModel::unhideApp,
                     onSetAssistantName = viewModel::setAssistantName,

@@ -1,8 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -74,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +94,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -100,10 +104,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.launcher.AppEntry
 import com.example.launcher.CarEqualizerRepository
 import com.example.launcher.ChatAppType
+import com.example.launcher.CompanionBridgeRepository
 import com.example.launcher.CompanionDeviceRole
 import com.example.launcher.EqualizerPreset
 import com.example.launcher.GpsSourceMode
@@ -151,6 +157,7 @@ fun SettingsScreen(
     onSetCompanionBtAddress: (String) -> Unit,
     onSetGpsSourceMode: (GpsSourceMode) -> Unit,
     onRefreshCompanionBridge: () -> Unit,
+    onRetryCompanionBridge: () -> Unit = onRefreshCompanionBridge,
     onOpenNotificationAccess: () -> Unit,
     onUnhideApp: (AppEntry) -> Unit,
     onSetAssistantName: (String) -> Unit = {},
@@ -176,12 +183,25 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     var showHiddenApps by remember { mutableStateOf(false) }
     var wifiIpDraft by remember(uiState.settings.companionWifiHost) {
         mutableStateOf(uiState.settings.companionWifiHost)
     }
     var assistantNameDraft by remember(uiState.settings.assistantName) {
         mutableStateOf(uiState.settings.assistantName)
+    }
+
+    LaunchedEffect(uiState.settings.companionRole, uiState.companionBridge.isWifiConnected) {
+        onRefreshCompanionBridge()
+        if (uiState.settings.companionRole != CompanionDeviceRole.OFF &&
+            !uiState.companionBridge.isWifiConnected
+        ) {
+            while (true) {
+                delay(4000L)
+                onRefreshCompanionBridge()
+            }
+        }
     }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
@@ -586,8 +606,8 @@ fun SettingsScreen(
                                 append(
                                     when {
                                         bridge.isWifiConnected -> "Conectado"
-                                        bridge.isWifiServerListening -> "Escuchando (${bridge.localIpAddresses.firstOrNull() ?: "47471"})"
-                                        !bridge.discoveredCarHost.isNullOrBlank() -> "Auto: ${bridge.discoveredCarHost}"
+                                        bridge.isWifiServerListening -> "Escuchando (${bridge.localIpAddresses.firstOrNull() ?: "sin IP"}:${CompanionBridgeRepository.WIFI_PORT})"
+                                        !bridge.discoveredCarHost.isNullOrBlank() -> "Auto: ${bridge.discoveredCarHost}:${CompanionBridgeRepository.WIFI_PORT}"
                                         else -> "Esperando"
                                     }
                                 )
@@ -602,16 +622,90 @@ fun SettingsScreen(
                                     }
                                 )
                             }
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (bridge.isAnyLinkConnected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.testTag("link_status_summary")
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (bridge.isAnyLinkConnected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.testTag("link_status_summary")
+                                    )
+                                    if (uiState.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER) {
+                                        val detailParts = buildList {
+                                            if (bridge.localIpAddresses.isNotEmpty()) {
+                                                add("IP: " + bridge.localIpAddresses.joinToString(" · ") { "$it:${CompanionBridgeRepository.WIFI_PORT}" })
+                                            }
+                                            if (!bridge.localBluetoothName.isNullOrBlank()) {
+                                                add("BT: ${bridge.localBluetoothName}")
+                                            }
+                                            if (bridge.isNsdRegistered) {
+                                                add("Auto-detección activa")
+                                            }
+                                        }
+                                        if (detailParts.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = detailParts.joinToString("  |  "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.testTag("link_receiver_details")
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onRetryCompanionBridge,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("link_retry_button")
+                                    ) {
+                                        Text(text = stringResource(R.string.link_retry_button))
+                                    }
+                                    if (bridge.hasBluetoothPermission && !bridge.isBluetoothAdapterEnabled) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("link_open_bt_settings")
+                                        ) {
+                                            Text(text = stringResource(R.string.link_open_bt_button))
+                                        }
+                                    }
+                                }
+                            }
+                            val activeError = buildList {
+                                if (!bridge.isWifiConnected && !bridge.lastWifiError.isNullOrBlank()) {
+                                    add(bridge.lastWifiError)
+                                }
+                                if (!bridge.isBluetoothConnected && !bridge.lastBtError.isNullOrBlank()) {
+                                    add(bridge.lastBtError)
+                                }
+                            }.joinToString(" · ")
+                            if (activeError.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = activeError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("link_error_summary")
+                                )
+                            }
                         }
                     }
 
