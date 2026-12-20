@@ -1988,20 +1988,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setCompanionRole(role: CompanionDeviceRole) {
+        val sameRole = _uiState.value.settings.companionRole == role
         viewModelScope.launch {
             preferences.setCompanionRole(role)
+            if (sameRole && role != CompanionDeviceRole.OFF) {
+                companionBridgeRepository.retryTransports(forceRestart = true)
+            }
         }
     }
 
     fun setCompanionWifiHost(host: String) {
+        val trimmed = host.trim()
+        val sameHost = _uiState.value.settings.companionWifiHost.trim() == trimmed
         viewModelScope.launch {
-            preferences.setCompanionWifiHost(host)
+            preferences.setCompanionWifiHost(trimmed)
+            if (sameHost) {
+                companionBridgeRepository.retryTransports(forceRestart = true)
+            }
         }
     }
 
     fun setCompanionBtAddress(address: String) {
+        val trimmed = address.trim()
+        val sameAddr = _uiState.value.settings.companionBtAddress.trim() == trimmed
         viewModelScope.launch {
-            preferences.setCompanionBtAddress(address)
+            preferences.setCompanionBtAddress(trimmed)
+            if (sameAddr) {
+                companionBridgeRepository.retryTransports(forceRestart = true)
+            }
         }
     }
 
@@ -2012,7 +2026,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshCompanionBridge() {
-        companionBridgeRepository.refreshAdapterAndDevices()
+        companionBridgeRepository.retryTransports(forceRestart = false)
+    }
+
+    fun retryCompanionBridge() {
+        companionBridgeRepository.retryTransports(forceRestart = true)
     }
 
     private fun applyIncomingSetting(key: String, value: String) {
