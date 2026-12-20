@@ -25,7 +25,11 @@ sealed interface LyricsUiState {
         val trackKey: String,
         val lines: List<LyricLine>,
         val isSynced: Boolean,
-        val source: String
+        val source: String,
+        val translatedLines: List<String> = emptyList(),
+        val isTranslating: Boolean = false,
+        val isAlreadySpanish: Boolean = false,
+        val translationError: String? = null
     ) : LyricsUiState
     data class NotFound(val trackKey: String) : LyricsUiState
     data class Error(val trackKey: String) : LyricsUiState

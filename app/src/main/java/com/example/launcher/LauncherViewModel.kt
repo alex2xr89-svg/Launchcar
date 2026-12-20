@@ -88,6 +88,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val repository = AppRepository(appContext)
     private val mediaRepository = CarMediaRepository(appContext)
     private val lyricsRepository = LyricsRepository()
+    private val lyricsTranslationRepository = LyricsTranslationRepository()
     private val locationRepository = LocationRepository(appContext)
     private val mapTileRepository = MapTileRepository()
     private val equalizerRepository = CarEqualizerRepository()
@@ -138,6 +139,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val liveCardOpacityOverrideFlow = MutableStateFlow<Float?>(null)
     private var pendingOdometerMeters = 0.0
     private var lyricsFetchJob: Job? = null
+    private var lyricsTranslationJob: Job? = null
     private var mapSearchJob: Job? = null
     private var routeFetchJob: Job? = null
     private var lastRouteOriginLat: Double? = null
@@ -773,6 +775,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val trackKey = LyricsRepository.buildTrackKey(media.trackTitle, media.trackArtist)
         if (trackKey.isEmpty()) {
             lyricsFetchJob?.cancel()
+            lyricsTranslationJob?.cancel()
             lyricsStateFlow.value = LyricsUiState.Idle
             return
         }
@@ -786,6 +789,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         lyricsFetchJob?.cancel()
+        lyricsTranslationJob?.cancel()
+        if (forceRefresh) {
+            lyricsTranslationRepository.evict(trackKey)
+        }
         lyricsStateFlow.value = LyricsUiState.Loading(trackKey)
         lyricsFetchJob = viewModelScope.launch {
             val result = lyricsRepository.fetchLyrics(
@@ -795,12 +802,81 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 durationMs = media.durationMs,
                 forceRefresh = forceRefresh
             )
-            lyricsStateFlow.value = result
+            if (result is LyricsUiState.Available && result.lines.isNotEmpty()) {
+                val cachedTranslation = if (!forceRefresh) {
+                    lyricsTranslationRepository.getCached(result.trackKey)
+                } else {
+                    null
+                }
+                if (cachedTranslation != null &&
+                    (cachedTranslation.isAlreadySpanish || cachedTranslation.translatedLines.size == result.lines.size)
+                ) {
+                    lyricsStateFlow.value = result.copy(
+                        translatedLines = cachedTranslation.translatedLines,
+                        isAlreadySpanish = cachedTranslation.isAlreadySpanish,
+                        isTranslating = false,
+                        translationError = null
+                    )
+                } else {
+                    lyricsStateFlow.value = result.copy(isTranslating = true, translationError = null)
+                    launchLyricsTranslation(result, forceRefresh = forceRefresh)
+                }
+            } else {
+                lyricsStateFlow.value = result
+            }
+        }
+    }
+
+    private fun launchLyricsTranslation(
+        available: LyricsUiState.Available,
+        forceRefresh: Boolean
+    ) {
+        lyricsTranslationJob?.cancel()
+        val trackKey = available.trackKey
+        val originalTexts = available.lines.map { it.text }
+        lyricsTranslationJob = viewModelScope.launch {
+            try {
+                val translated = lyricsTranslationRepository.translateLyricsToSpanish(
+                    trackKey = trackKey,
+                    originalLines = originalTexts,
+                    forceRefresh = forceRefresh
+                )
+                val latest = lyricsStateFlow.value
+                if (latest is LyricsUiState.Available && latest.trackKey == trackKey) {
+                    lyricsStateFlow.value = latest.copy(
+                        translatedLines = translated.translatedLines,
+                        isAlreadySpanish = translated.isAlreadySpanish,
+                        isTranslating = false,
+                        translationError = null
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("LyricsTranslateAI", "Translation timed out for $trackKey", e)
+                val latest = lyricsStateFlow.value
+                if (latest is LyricsUiState.Available && latest.trackKey == trackKey) {
+                    lyricsStateFlow.value = latest.copy(
+                        isTranslating = false,
+                        translationError = "Tiempo de espera agotado al traducir."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("LyricsTranslateAI", "Translation failed for $trackKey", e)
+                val latest = lyricsStateFlow.value
+                if (latest is LyricsUiState.Available && latest.trackKey == trackKey) {
+                    lyricsStateFlow.value = latest.copy(
+                        isTranslating = false,
+                        translationError = e.localizedMessage ?: "No se pudo traducir la letra."
+                    )
+                }
+            }
         }
     }
 
     fun clearLyrics() {
         lyricsFetchJob?.cancel()
+        lyricsTranslationJob?.cancel()
         lyricsStateFlow.value = LyricsUiState.Idle
     }
 
@@ -2054,6 +2130,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onTrimMemory(level: Int) {
         repository.trimMemory(level)
         lyricsRepository.trimMemory(level)
+        lyricsTranslationRepository.trimMemory(level)
         mediaRepository.trimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW

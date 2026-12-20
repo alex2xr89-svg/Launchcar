@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -365,13 +366,16 @@ fun LyricsPanel(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var activeLineIndex by remember(lyricsState) { mutableIntStateOf(0) }
-    var fallbackStepIndex by remember(lyricsState) { mutableIntStateOf(0) }
+    val lyricsTrackKey = (lyricsState as? LyricsUiState.Available)?.trackKey
+    var activeLineIndex by remember(lyricsTrackKey) { mutableIntStateOf(0) }
+    var fallbackStepIndex by remember(lyricsTrackKey) { mutableIntStateOf(0) }
 
     LaunchedEffect(
         isMaximized,
         isPlaying,
-        lyricsState,
+        lyricsTrackKey,
+        (lyricsState as? LyricsUiState.Available)?.lines?.size,
+        (lyricsState as? LyricsUiState.Available)?.isSynced,
         media.positionMs,
         media.lastPositionUpdateTimeMs,
         media.playbackSpeed,
@@ -497,7 +501,6 @@ fun LyricsPanel(
 
                     is LyricsUiState.Available -> {
                         val safeIndex = activeLineIndex.coerceIn(0, lyricsState.lines.lastIndex.coerceAtLeast(0))
-                        val currentText = lyricsState.lines.getOrNull(safeIndex)?.text.orEmpty()
                         val isIntroPending = lyricsState.isSynced &&
                             LyricsRepository.findActiveLineIndex(
                                 lyricsState.lines,
@@ -535,23 +538,38 @@ fun LyricsPanel(
                             ) {
                                 val panelMaxW = maxWidth
                                 val panelMaxH = maxHeight
-                                // Fixed, uniform font family, size and heavy weight across all lyric lines
                                 val uniformFontSp = remember(panelMaxW, panelMaxH) {
-                                    minOf(panelMaxW.value * 0.088f, panelMaxH.value * 0.25f)
-                                        .coerceIn(22f, 34f)
+                                    minOf(panelMaxW.value * 0.084f, panelMaxH.value * 0.21f)
+                                        .coerceIn(20f, 32f)
+                                }
+                                val translationFontSp = remember(uniformFontSp) {
+                                    (uniformFontSp * 0.64f).coerceIn(13f, 22f)
                                 }
                                 val uniformLyricStyle = remember(uniformFontSp) {
                                     TextStyle(
                                         fontFamily = FontFamily.SansSerif,
                                         fontWeight = FontWeight.Black,
                                         fontSize = uniformFontSp.sp,
-                                        lineHeight = (uniformFontSp * 1.18f).sp,
+                                        lineHeight = (uniformFontSp * 1.16f).sp,
                                         letterSpacing = (-0.2).sp
+                                    )
+                                }
+                                val translatedLyricStyle = remember(translationFontSp) {
+                                    TextStyle(
+                                        fontFamily = FontFamily.SansSerif,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = translationFontSp.sp,
+                                        lineHeight = (translationFontSp * 1.22f).sp,
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.55f),
+                                            offset = Offset(0f, 1.5f),
+                                            blurRadius = 6f
+                                        )
                                     )
                                 }
 
                                 AnimatedContent(
-                                    targetState = currentText,
+                                    targetState = safeIndex,
                                     transitionSpec = {
                                         (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 })
                                             .togetherWith(
@@ -560,24 +578,79 @@ fun LyricsPanel(
                                     },
                                     label = "single_line_lyric",
                                     modifier = Modifier.fillMaxWidth()
-                                ) { lineText ->
-                                    Text(
-                                        text = lineText,
-                                        style = uniformLyricStyle,
-                                        color = if (isIntroPending) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 3,
-                                        softWrap = true,
-                                        overflow = TextOverflow.Ellipsis,
+                                ) { lineIdx ->
+                                    val lineText = lyricsState.lines.getOrNull(lineIdx)?.text.orEmpty()
+                                    val translatedText = if (!lyricsState.isAlreadySpanish) {
+                                        lyricsState.translatedLines.getOrNull(lineIdx).orEmpty().trim()
+                                    } else {
+                                        ""
+                                    }
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 10.dp)
-                                            .testTag("lyrics_single_line")
-                                    )
+                                            .padding(horizontal = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = lineText,
+                                            style = uniformLyricStyle,
+                                            color = if (isIntroPending) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 3,
+                                            softWrap = true,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("lyrics_single_line")
+                                        )
+
+                                        when {
+                                            translatedText.isNotEmpty() -> {
+                                                Text(
+                                                    text = translatedText,
+                                                    style = translatedLyricStyle,
+                                                    color = Color.White,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 3,
+                                                    softWrap = true,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("lyrics_translated_line")
+                                                )
+                                            }
+                                            lyricsState.isTranslating -> {
+                                                Text(
+                                                    text = stringResource(R.string.lyrics_translating),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = Color.White.copy(alpha = 0.75f),
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("lyrics_translating_label")
+                                                )
+                                            }
+                                            lyricsState.translationError != null -> {
+                                                Text(
+                                                    text = lyricsState.translationError,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("lyrics_translation_error_label")
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 

@@ -106,6 +106,8 @@
     <string name="lyrics_error">Sin conexión Wi-Fi para buscar la letra.</string>
     <string name="lyrics_retry">Reintentar</string>
     <string name="lyrics_source_format">%1$s</string>
+    <string name="lyrics_translating">Traduciendo al español…</string>
+    <string name="lyrics_translation_error">No se pudo traducir la letra</string>
     <string name="maps_card_title">OpenStreetMap</string>
     <string name="google_maps_card_title">OpenStreetMap</string>
     <string name="maps_search_placeholder">Buscar destino…</string>

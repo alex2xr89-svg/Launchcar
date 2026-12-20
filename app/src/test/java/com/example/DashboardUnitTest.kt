@@ -14,6 +14,7 @@ import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LocationRepository
 import com.example.launcher.LyricLine
 import com.example.launcher.LyricsRepository
+import com.example.launcher.LyricsTranslationRepository
 import com.example.launcher.MapTileRepository
 import com.example.launcher.OdometerBackgroundStyle
 import com.example.launcher.OdometerDisplayMode
@@ -606,5 +607,14 @@ class DashboardUnitTest {
         assertEquals("Más corta", options[1].label)
         assertTrue(options[1].isShortest)
         assertEquals(4200.0, options[1].distanceMeters, 0.1)
+    }
+
+    @Test
+    fun `lyrics translation line normalizer preserves exact count alignment`() {
+        val exact = listOf("Hola", "Mundo")
+        assertEquals(exact, LyricsTranslationRepository.normalizeTranslatedLines(exact, 2))
+        assertEquals(listOf("Hola", "Mundo"), LyricsTranslationRepository.normalizeTranslatedLines(listOf("Hola", "Mundo", "Extra"), 2))
+        assertEquals(listOf("Hola", "", ""), LyricsTranslationRepository.normalizeTranslatedLines(listOf("Hola"), 3))
+        assertEquals(emptyList<String>(), LyricsTranslationRepository.normalizeTranslatedLines(exact, 0))
     }
 }
