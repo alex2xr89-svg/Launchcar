@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -233,24 +234,43 @@ class CompanionBridgeRepository(private val context: Context) {
         }
     }
 
+    private var lastRegisteredNsdIp: String? = null
+    private var lastRegisteredNsdNetworkHandle: Long = 0L
+
     private val wifiNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            scope.launch {
-                delay(400L)
-                if (currentRole != CompanionDeviceRole.OFF) {
-                    refreshAdapterAndDevices()
-                    if (currentRole == CompanionDeviceRole.CAR_RECEIVER && !_bridgeState.value.isNsdRegistered) {
-                        registerNsdService()
-                    } else if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isNsdDiscovering) {
-                        startNsdDiscovery()
-                    }
-                    ensureMissingTransports()
-                }
-            }
+            handleNetworkUpdated(network)
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            handleNetworkUpdated(network)
         }
 
         override fun onLost(network: Network) {
+            if (lastRegisteredNsdNetworkHandle == network.networkHandle) {
+                lastRegisteredNsdNetworkHandle = 0L
+                lastRegisteredNsdIp = null
+            }
             refreshAdapterAndDevices()
+        }
+    }
+
+    private fun handleNetworkUpdated(network: Network) {
+        scope.launch {
+            delay(400L)
+            if (currentRole == CompanionDeviceRole.OFF) return@launch
+            refreshAdapterAndDevices()
+            if (currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                val primaryIp = _bridgeState.value.localIpAddresses.firstOrNull()
+                val networkChanged = network.networkHandle != lastRegisteredNsdNetworkHandle
+                val ipChanged = primaryIp != null && primaryIp != lastRegisteredNsdIp
+                if (!_bridgeState.value.isNsdRegistered || networkChanged || ipChanged) {
+                    registerNsdService(preferredNetwork = network)
+                }
+            } else if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isNsdDiscovering) {
+                startNsdDiscovery()
+            }
+            ensureMissingTransports()
         }
     }
 
@@ -1193,16 +1213,45 @@ class CompanionBridgeRepository(private val context: Context) {
         }
     }
 
-    private fun registerNsdService() {
+    private fun findActiveLanNetwork(): Network? {
+        return runCatching {
+            val cm = connectivityManager ?: return@runCatching null
+            val active = cm.activeNetwork
+            if (active != null) {
+                val caps = cm.getNetworkCapabilities(active)
+                if (caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                ) {
+                    return@runCatching active
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun registerNsdService(preferredNetwork: Network? = null) {
         val manager = nsdManager ?: return
         unregisterNsdService()
+        val lanNetwork = preferredNetwork ?: findActiveLanNetwork()
+        val primaryIp = readLocalIpv4Addresses().firstOrNull()
+        lastRegisteredNsdIp = primaryIp
+        lastRegisteredNsdNetworkHandle = lanNetwork?.networkHandle ?: 0L
+
         val serviceInfo = NsdServiceInfo().apply {
             serviceName = NSD_SERVICE_NAME
             serviceType = NSD_SERVICE_TYPE
             port = WIFI_PORT
+            runCatching {
+                setAttribute("proto", "velo-json-1")
+                setAttribute("port", WIFI_PORT.toString())
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && lanNetwork != null) {
+                runCatching { network = lanNetwork }
+            }
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
+                Log.d(TAG, "NSD registered: name=${info.serviceName} type=${info.serviceType} port=$WIFI_PORT ip=$primaryIp")
                 _bridgeState.update { it.copy(isNsdRegistered = true) }
             }
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
@@ -1237,6 +1286,8 @@ class CompanionBridgeRepository(private val context: Context) {
         val manager = nsdManager ?: return
         val listener = registrationListener ?: return
         registrationListener = null
+        lastRegisteredNsdIp = null
+        lastRegisteredNsdNetworkHandle = 0L
         _bridgeState.update { it.copy(isNsdRegistered = false) }
         runCatching { manager.unregisterService(listener) }
     }
