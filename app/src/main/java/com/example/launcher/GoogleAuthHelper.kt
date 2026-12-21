@@ -9,7 +9,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -28,6 +27,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private const val RES_DEFAULT_WEB_CLIENT_ID = "default_web_client_id"
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -64,9 +65,8 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveStringResource(context, RES_DEFAULT_WEB_CLIENT_ID)
+    if (clientId.isNullOrEmpty()) {
         onUnauthenticated()
         return
     }
@@ -114,9 +114,8 @@ fun onGoogleSignInClicked(
         onAuthError("No se encontró la pantalla principal para iniciar sesión.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveStringResource(context, RES_DEFAULT_WEB_CLIENT_ID)
+    if (clientId.isNullOrEmpty()) {
         onAuthError("Falta configuración de Google Sign-In (default_web_client_id).")
         return
     }

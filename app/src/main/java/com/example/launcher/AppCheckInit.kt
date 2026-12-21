@@ -25,7 +25,7 @@ private const val RES_STORAGE_BUCKET = "google_storage_bucket"
 
 private val firebaseInitLock = Any()
 
-private fun resolveStringResource(context: Context, name: String): String? {
+internal fun resolveStringResource(context: Context, name: String): String? {
     val candidatePackages = listOf(
         context.packageName,
         BuildConfig.APPLICATION_ID,
