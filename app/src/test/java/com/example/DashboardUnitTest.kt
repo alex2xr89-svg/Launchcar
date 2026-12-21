@@ -658,5 +658,10 @@ class DashboardUnitTest {
         assertFalse(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("8.8.8.8"))
         assertFalse(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("172.32.0.1"))
         assertFalse(com.example.launcher.CompanionBridgeRepository.isPrivateLanIpv4("not-an-ip"))
+
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("127.0.0.1", listOf("10.234.31.31")))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("10.234.31.31", listOf("10.234.31.31")))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("::1", emptyList()))
+        assertFalse(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("10.234.31.31", listOf("10.234.31.84")))
     }
 }

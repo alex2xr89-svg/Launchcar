@@ -607,7 +607,7 @@ fun SettingsScreen(
                                     when {
                                         bridge.isWifiConnected -> "Conectado"
                                         bridge.isWifiServerListening -> "Escuchando (${bridge.localIpAddresses.firstOrNull() ?: "sin IP"}:${CompanionBridgeRepository.WIFI_PORT})"
-                                        !bridge.discoveredCarHost.isNullOrBlank() -> "Auto: ${bridge.discoveredCarHost}:${CompanionBridgeRepository.WIFI_PORT}"
+                                        uiState.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER && !bridge.discoveredCarHost.isNullOrBlank() -> "Auto: ${bridge.discoveredCarHost}:${CompanionBridgeRepository.WIFI_PORT}"
                                         else -> "Esperando"
                                     }
                                 )
