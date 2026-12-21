@@ -95,6 +95,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val photoRepository = PhotoRepository(appContext)
     private val companionBridgeRepository = CompanionBridgeRepository(appContext)
     private val preferences = LauncherPreferences(appContext)
+    private val cloudLinkController = CloudLinkController(
+        context = appContext,
+        scope = viewModelScope,
+        preferences = preferences,
+        bridgeRepository = companionBridgeRepository
+    )
+    val cloudLinkState: StateFlow<CloudLinkUiState> = cloudLinkController.state
     private val voiceAssistantRepository = VeloVoiceAssistantRepository()
     private val offlineSpanishPackManager = OfflineSpanishPackManager(appContext)
     private val voiceSpeechManager = VoiceSpeechManager(
@@ -178,6 +185,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         registerReceivers()
+        cloudLinkController.start()
         systemTelemetryFlow.value.let { snap ->
             companionBridgeRepository.updateLocalBatteryStatus(
                 percent = snap.batteryPercent,
@@ -266,6 +274,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     wifiHost = settings.companionWifiHost,
                     bluetoothAddress = settings.companionBtAddress
                 )
+                cloudLinkController.onRoleAndPinChanged(
+                    role = settings.companionRole,
+                    storedPin = settings.companionCloudPin
+                )
                 if (settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
                     val snap = systemTelemetryFlow.value
                     companionBridgeRepository.updateLocalBatteryStatus(
@@ -336,6 +348,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 companionBridgeRepository.sendMediaSnapshot(localMedia) {
                     mediaRepository.extractCompactArtJpegBytes()
                 }
+                cloudLinkController.publishMediaIfNeeded(localMedia)
             }
         }
 
@@ -354,6 +367,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         companionBridgeRepository.sendMediaSnapshot(media) {
                             mediaRepository.extractCompactArtJpegBytes()
                         }
+                        cloudLinkController.publishMediaIfNeeded(media)
                     }
                     if (tickCount % 5 == 0) {
                         val batIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -372,6 +386,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             pluggedSource = bat.pluggedSource,
                             temperatureC = bat.temperatureC,
                             force = true
+                        )
+                        cloudLinkController.publishBatteryIfNeeded(
+                            percent = bat.percent,
+                            isCharging = bat.isCharging,
+                            pluggedSource = bat.pluggedSource,
+                            temperatureC = bat.temperatureC
                         )
                     }
                 }
@@ -931,7 +951,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val settings = _uiState.value.settings
         val bridge = companionBridgeRepository.bridgeState.value
         if (settings.companionRole == CompanionDeviceRole.CAR_RECEIVER && bridge.isAnyLinkConnected) {
-            return companionBridgeRepository.sendRemoteCommand(action)
+            if (bridge.isWifiConnected || bridge.isBluetoothConnected) {
+                return companionBridgeRepository.sendRemoteCommand(action)
+            }
+            return cloudLinkController.publishCommandIfNeeded(action)
         }
         return false
     }
@@ -1264,22 +1287,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             ?: snap.routeOptions.firstOrNull()
         val points = activeOption?.points ?: snap.routePoints
         val encodedPoly = MapTileRepository.encodeGooglePolyline(points)
-        val sent = companionBridgeRepository.sendRouteUpdate(
-            VeloLinkPacket.RouteUpdate(
-                destinationName = destName,
-                destLat = destLat,
-                destLon = destLon,
-                originLat = snap.tripOriginLat ?: snap.latitude,
-                originLon = snap.tripOriginLon ?: snap.longitude,
-                originName = snap.tripOriginLabel.orEmpty(),
-                distanceMeters = activeOption?.distanceMeters ?: snap.routeDistanceMeters ?: 0.0,
-                durationSeconds = activeOption?.durationSeconds ?: snap.routeDurationSeconds ?: 0.0,
-                routeIndex = activeOption?.index ?: 0,
-                label = activeOption?.label.orEmpty(),
-                polyline = encodedPoly,
-                clear = false
-            )
+        val routePacket = VeloLinkPacket.RouteUpdate(
+            destinationName = destName,
+            destLat = destLat,
+            destLon = destLon,
+            originLat = snap.tripOriginLat ?: snap.latitude,
+            originLon = snap.tripOriginLon ?: snap.longitude,
+            originName = snap.tripOriginLabel.orEmpty(),
+            distanceMeters = activeOption?.distanceMeters ?: snap.routeDistanceMeters ?: 0.0,
+            durationSeconds = activeOption?.durationSeconds ?: snap.routeDurationSeconds ?: 0.0,
+            routeIndex = activeOption?.index ?: 0,
+            label = activeOption?.label.orEmpty(),
+            polyline = encodedPoly,
+            clear = false
         )
+        val sentLocal = companionBridgeRepository.sendRouteUpdate(routePacket)
+        val cloudState = cloudLinkController.state.value
+        val sentCloud = cloudState.isSignedIn && cloudState.isSessionActive
+        if (sentCloud) {
+            cloudLinkController.publishRouteIfNeeded(routePacket)
+        }
+        val sent = sentLocal || sentCloud
         if (sent) {
             mapsStateFlow.update { it.copy(routeSentNonce = it.routeSentNonce + 1) }
         }
@@ -1385,14 +1413,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }
         if (syncRemote && hadRoute && companionBridgeRepository.bridgeState.value.isAnyLinkConnected) {
-            companionBridgeRepository.sendRouteUpdate(
-                VeloLinkPacket.RouteUpdate(
-                    destinationName = "",
-                    destLat = 0.0,
-                    destLon = 0.0,
-                    clear = true
-                )
+            val clearPacket = VeloLinkPacket.RouteUpdate(
+                destinationName = "",
+                destLat = 0.0,
+                destLon = 0.0,
+                clear = true
             )
+            companionBridgeRepository.sendRouteUpdate(clearPacket)
+            cloudLinkController.publishRouteIfNeeded(clearPacket)
         }
     }
 
@@ -1575,6 +1603,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         locationRepository.startSpeedTracking { sample ->
             if (_uiState.value.settings.companionRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
                 companionBridgeRepository.sendGpsSample(sample)
+                cloudLinkController.publishGpsIfNeeded(sample)
             }
 
             if (shouldIgnoreLocalCarGps()) {
@@ -2027,10 +2056,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshCompanionBridge() {
         companionBridgeRepository.retryTransports(forceRestart = false)
+        cloudLinkController.refreshNow()
     }
 
     fun retryCompanionBridge() {
         companionBridgeRepository.retryTransports(forceRestart = true)
+        cloudLinkController.refreshNow()
+    }
+
+    fun onGoogleAuthSuccess() {
+        cloudLinkController.refreshNow()
+    }
+
+    suspend fun prepareCloudSignOut() {
+        cloudLinkController.prepareSignOut()
+    }
+
+    fun onGoogleSignOutComplete() {
+        companionBridgeRepository.setCloudConnected(false)
+    }
+
+    fun regenerateCloudPin() {
+        cloudLinkController.regeneratePin()
+    }
+
+    fun joinCloudPin(pin: String) {
+        cloudLinkController.joinPin(pin)
     }
 
     private fun applyIncomingSetting(key: String, value: String) {
@@ -2309,6 +2360,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }
         companionBridgeRepository.updateLocalBatteryStatus(
+            percent = bat.percent,
+            isCharging = bat.isCharging,
+            pluggedSource = bat.pluggedSource,
+            temperatureC = bat.temperatureC
+        )
+        cloudLinkController.publishBatteryIfNeeded(
             percent = bat.percent,
             isCharging = bat.isCharging,
             pluggedSource = bat.pluggedSource,
@@ -2737,6 +2794,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         mediaRepository.release()
         locationRepository.release()
         equalizerRepository.release()
+        cloudLinkController.release()
         companionBridgeRepository.release()
         runCatching { appContext.unregisterReceiver(systemEventReceiver) }
         runCatching { appContext.unregisterReceiver(packageChangeReceiver) }

@@ -414,4 +414,21 @@
     <string name="link_photos_clear_button">Limpiar</string>
     <string name="link_retry_button">Reintentar</string>
     <string name="link_open_bt_button">Activar BT</string>
+    <string name="cloud_link_title">Enlace por PIN y QR (Nube)</string>
+    <string name="cloud_link_desc">Alternativa confiable cuando el hotspot Wi-Fi o Bluetooth fallan</string>
+    <string name="cloud_link_auth_hint">Inicia sesión con tu cuenta de Google (la misma en el estéreo y en Velo Link) para crear o escanear un PIN de 6 dígitos.</string>
+    <string name="cloud_link_sign_in_google">Iniciar sesión con Google</string>
+    <string name="cloud_link_sign_out">Salir</string>
+    <string name="cloud_link_status_syncing">Sincronizando sesión…</string>
+    <string name="cloud_link_status_joined">Nube activa · %1$s enlazado</string>
+    <string name="cloud_link_status_waiting_phone">Nube activa · Esperando Velo Link</string>
+    <string name="cloud_link_status_phone_linked">Nube activa · Enlazado al estéreo</string>
+    <string name="cloud_link_status_idle">Nube lista</string>
+    <string name="cloud_link_sync_button">Sincronizar</string>
+    <string name="cloud_link_pin_label">PIN de 6 dígitos</string>
+    <string name="cloud_link_qr_caption">Escanea este código QR desde Velo Link o ingresa el PIN de 6 dígitos.</string>
+    <string name="cloud_link_qr_cd">Código QR de enlace con PIN e IP del estéreo</string>
+    <string name="cloud_link_new_pin">Nuevo PIN</string>
+    <string name="cloud_link_enter_pin_hint">PIN de 6 dígitos</string>
+    <string name="cloud_link_join_button">Enlazar</string>
 </resources>

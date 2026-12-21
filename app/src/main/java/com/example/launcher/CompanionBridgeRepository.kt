@@ -127,6 +127,7 @@ data class CompanionBridgeUiState(
     val isBluetoothServerListening: Boolean = false,
     val isWifiConnected: Boolean = false,
     val isBluetoothConnected: Boolean = false,
+    val isCloudConnected: Boolean = false,
     val isNsdRegistered: Boolean = false,
     val isNsdDiscovering: Boolean = false,
     val connectedPeerName: String? = null,
@@ -139,7 +140,7 @@ data class CompanionBridgeUiState(
     val packetsSent: Long = 0L,
     val packetsReceived: Long = 0L
 ) {
-    val isAnyLinkConnected: Boolean get() = isWifiConnected || isBluetoothConnected
+    val isAnyLinkConnected: Boolean get() = isWifiConnected || isBluetoothConnected || isCloudConnected
 }
 
 /**
@@ -919,6 +920,25 @@ class CompanionBridgeRepository(private val context: Context) {
             runCatching { closeable.close() }
             updateConnectionFlags()
         }
+    }
+
+    fun setCloudConnected(connected: Boolean, peerName: String? = null) {
+        _bridgeState.update { state ->
+            state.copy(
+                isCloudConnected = connected,
+                connectedPeerName = when {
+                    !state.connectedPeerName.isNullOrBlank() && (state.isWifiConnected || state.isBluetoothConnected) ->
+                        state.connectedPeerName
+                    connected && !peerName.isNullOrBlank() -> peerName
+                    !connected && !state.isWifiConnected && !state.isBluetoothConnected -> null
+                    else -> state.connectedPeerName
+                }
+            )
+        }
+    }
+
+    fun ingestCloudPacket(packet: VeloLinkPacket) {
+        handleIncomingPacket(packet, viaWifi = true)
     }
 
     private fun handleIncomingPacket(packet: VeloLinkPacket, viaWifi: Boolean) {

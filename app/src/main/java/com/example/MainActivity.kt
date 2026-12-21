@@ -175,6 +175,7 @@ private fun VeloLauncherRoot(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+    val cloudLinkState by viewModel.cloudLinkState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -554,6 +555,13 @@ private fun VeloLauncherRoot(
                     onSetGpsSourceMode = viewModel::setGpsSourceMode,
                     onRefreshCompanionBridge = viewModel::refreshCompanionBridge,
                     onRetryCompanionBridge = viewModel::retryCompanionBridge,
+                    cloudLink = cloudLinkState,
+                    onGoogleAuthSuccess = viewModel::onGoogleAuthSuccess,
+                    onBeforeGoogleSignOut = viewModel::prepareCloudSignOut,
+                    onGoogleSignOutComplete = viewModel::onGoogleSignOutComplete,
+                    onRegenerateCloudPin = viewModel::regenerateCloudPin,
+                    onJoinCloudPin = viewModel::joinCloudPin,
+                    onRetryCloudSession = viewModel::refreshCompanionBridge,
                     onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
                     onUnhideApp = viewModel::unhideApp,
                     onSetAssistantName = viewModel::setAssistantName,

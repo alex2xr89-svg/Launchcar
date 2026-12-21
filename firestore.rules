@@ -1,0 +1,132 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isValidPin(pin) {
+      return pin is string && pin.matches('^[0-9]{6}$');
+    }
+
+    function isValidMediaMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['title', 'artist', 'album', 'positionMs', 'durationMs', 'playing', 'speed', 'sourceApp', 'artBase64', 'timestampMs']) &&
+             (!('artBase64' in m) || (m.artBase64 is string && m.artBase64.size() <= 80000));
+    }
+
+    function isValidGpsMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['latitude', 'longitude', 'speedKmh', 'accuracyMeters', 'timestampMs']) &&
+             (!('latitude' in m) || (m.latitude is number && m.latitude >= -90 && m.latitude <= 90)) &&
+             (!('longitude' in m) || (m.longitude is number && m.longitude >= -180 && m.longitude <= 180));
+    }
+
+    function isValidBatteryMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['percent', 'charging', 'pluggedSource', 'temperatureC', 'timestampMs']) &&
+             (!('percent' in m) || (m.percent is number && m.percent >= 0 && m.percent <= 100));
+    }
+
+    function isValidRouteMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['destinationName', 'destLat', 'destLon', 'originLat', 'originLon', 'originName', 'distanceMeters', 'durationSeconds', 'routeIndex', 'label', 'polyline', 'clear', 'timestampMs']) &&
+             (!('polyline' in m) || (m.polyline is string && m.polyline.size() <= 60000));
+    }
+
+    function isValidCommandMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['seq', 'action', 'valueMs', 'timestampMs']) &&
+             (!('action' in m) || (m.action is string && m.action.size() <= 64));
+    }
+
+    function isValidChatMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['id', 'app', 'sender', 'message', 'timestampMs']) &&
+             (!('message' in m) || (m.message is string && m.message.size() <= 1000));
+    }
+
+    function isValidSettingMap(m) {
+      return m is map &&
+             m.keys().hasOnly(['seq', 'key', 'value', 'timestampMs']) &&
+             (!('value' in m) || (m.value is string && m.value.size() <= 200));
+    }
+
+    function isValidScalars(d, userId, pin) {
+      return d.userId == userId &&
+             d.pin == pin &&
+             d.createdAt is timestamp && d.createdAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time &&
+             (!('stereoName' in d) || (d.stereoName is string && d.stereoName.size() <= 100)) &&
+             (!('wifiIp' in d) || (d.wifiIp is string && d.wifiIp.size() <= 64)) &&
+             (!('wifiPort' in d) || (d.wifiPort is number && d.wifiPort >= 1 && d.wifiPort <= 65535)) &&
+             (!('btName' in d) || (d.btName is string && d.btName.size() <= 100)) &&
+             (!('btAddress' in d) || (d.btAddress is string && d.btAddress.size() <= 32)) &&
+             (!('btUuid' in d) || (d.btUuid is string && d.btUuid.size() <= 64)) &&
+             (!('phoneName' in d) || (d.phoneName is string && d.phoneName.size() <= 100)) &&
+             (!('phoneActive' in d) || d.phoneActive is bool);
+    }
+
+    function isValidMapsOnCreate(d) {
+      return (!('media' in d) || isValidMediaMap(d.media)) &&
+             (!('gps' in d) || isValidGpsMap(d.gps)) &&
+             (!('battery' in d) || isValidBatteryMap(d.battery)) &&
+             (!('route' in d) || isValidRouteMap(d.route)) &&
+             (!('command' in d) || isValidCommandMap(d.command)) &&
+             (!('chat' in d) || isValidChatMap(d.chat)) &&
+             (!('setting' in d) || isValidSettingMap(d.setting));
+    }
+
+    function isValidUpdatedMaps(d, changed) {
+      return (!('media' in changed) || isValidMediaMap(d.media)) &&
+             (!('gps' in changed) || isValidGpsMap(d.gps)) &&
+             (!('battery' in changed) || isValidBatteryMap(d.battery)) &&
+             (!('route' in changed) || isValidRouteMap(d.route)) &&
+             (!('command' in changed) || isValidCommandMap(d.command)) &&
+             (!('chat' in changed) || isValidChatMap(d.chat)) &&
+             (!('setting' in changed) || isValidSettingMap(d.setting));
+    }
+
+    match /users/{userId}/linkSessions/{pin} {
+      allow get: if isOwner(userId) && isValidPin(pin);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidPin(pin) &&
+                       request.resource.data.keys().hasAll(['userId', 'pin', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly([
+                         'userId', 'pin', 'stereoName', 'wifiIp', 'wifiPort',
+                         'btName', 'btAddress', 'btUuid', 'phoneName', 'phoneActive',
+                         'media', 'gps', 'battery', 'route', 'command', 'chat', 'setting',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidScalars(request.resource.data, userId, pin) &&
+                       isValidMapsOnCreate(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+                       isValidPin(pin) &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.pin == resource.data.pin &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.updatedAt is timestamp &&
+                       request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'stereoName', 'wifiIp', 'wifiPort',
+                         'btName', 'btAddress', 'btUuid', 'phoneName', 'phoneActive',
+                         'media', 'gps', 'battery', 'route', 'command', 'chat', 'setting',
+                         'updatedAt'
+                       ]) &&
+                       isValidUpdatedMaps(
+                         request.resource.data,
+                         request.resource.data.diff(resource.data).affectedKeys()
+                       );
+
+      allow delete: if isOwner(userId) && isValidPin(pin);
+    }
+  }
+}

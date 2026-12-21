@@ -158,6 +158,13 @@ fun SettingsScreen(
     onSetGpsSourceMode: (GpsSourceMode) -> Unit,
     onRefreshCompanionBridge: () -> Unit,
     onRetryCompanionBridge: () -> Unit = onRefreshCompanionBridge,
+    cloudLink: com.example.launcher.CloudLinkUiState = com.example.launcher.CloudLinkUiState(),
+    onGoogleAuthSuccess: () -> Unit = {},
+    onBeforeGoogleSignOut: suspend () -> Unit = {},
+    onGoogleSignOutComplete: () -> Unit = {},
+    onRegenerateCloudPin: () -> Unit = {},
+    onJoinCloudPin: (String) -> Unit = {},
+    onRetryCloudSession: () -> Unit = {},
     onOpenNotificationAccess: () -> Unit,
     onUnhideApp: (AppEntry) -> Unit,
     onSetAssistantName: (String) -> Unit = {},
@@ -621,6 +628,16 @@ fun SettingsScreen(
                                         else -> "Esperando"
                                     }
                                 )
+                                if (cloudLink.isSignedIn || bridge.isCloudConnected) {
+                                    append(" · Nube: ")
+                                    append(
+                                        when {
+                                            bridge.isCloudConnected -> "Conectado"
+                                            cloudLink.isSessionActive -> "Lista"
+                                            else -> "Esperando"
+                                        }
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -707,6 +724,21 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+
+                    if (uiState.settings.companionRole != CompanionDeviceRole.OFF) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        CloudLinkPanel(
+                            role = uiState.settings.companionRole,
+                            bridge = bridge,
+                            cloudLink = cloudLink,
+                            onGoogleAuthSuccess = onGoogleAuthSuccess,
+                            onBeforeGoogleSignOut = onBeforeGoogleSignOut,
+                            onGoogleSignOutComplete = onGoogleSignOutComplete,
+                            onRegeneratePin = onRegenerateCloudPin,
+                            onJoinPin = onJoinCloudPin,
+                            onRetryCloudSession = onRetryCloudSession
+                        )
                     }
 
                     if (uiState.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER) {

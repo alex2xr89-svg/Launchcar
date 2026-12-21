@@ -529,4 +529,37 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("odometer_bg_white").assertExists()
     composeTestRule.onNodeWithTag("odometer_bg_midnight_blue").assertExists()
   }
+
+  @Test
+  fun `cloud link validator and qr pairing payload round trip cleanly`() {
+    assertTrue(com.example.launcher.CloudLinkValidator.isValidPin("482913"))
+    assertFalse(com.example.launcher.CloudLinkValidator.isValidPin("12345"))
+    assertFalse(com.example.launcher.CloudLinkValidator.isValidPin("ab1234"))
+    assertEquals("482913", com.example.launcher.CloudLinkValidator.sanitizePinInput("48a2-91 39"))
+    assertEquals("482  913", com.example.launcher.CloudLinkValidator.formatPinSpaced("482913"))
+
+    val generated = com.example.launcher.CloudLinkValidator.generateSixDigitPin()
+    assertTrue(com.example.launcher.CloudLinkValidator.isValidPin(generated))
+
+    val original = com.example.launcher.QrPairingPayload(
+      pin = "482913",
+      wifiIp = "10.234.31.31",
+      wifiPort = 47471,
+      btName = "jeep android bt",
+      btAddress = "AA:BB:CC:DD:EE:FF",
+      projectId = "gen-lang-client-0872075370",
+      databaseId = "ai-studio-android-velo-44568c59-7a2f-4b2a-be21-b9c79f0f522d"
+    )
+    val json = original.toCompactJson()
+    val parsed = com.example.launcher.QrPairingPayload.parse(json)
+    assertNotNull(parsed)
+    assertEquals(original, parsed)
+    assertEquals(null, com.example.launcher.QrPairingPayload.parse("not-json"))
+    assertEquals(null, com.example.launcher.QrPairingPayload.parse("""{"pin":"12"}"""))
+
+    val bmp = com.example.launcher.QrCodeGenerator.generateImageBitmap(json, sizePx = 256)
+    assertNotNull(bmp)
+    assertEquals(256, bmp!!.width)
+    assertEquals(256, bmp.height)
+  }
 }

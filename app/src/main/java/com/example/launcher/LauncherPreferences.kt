@@ -92,6 +92,7 @@ data class LauncherSettingsState(
     val companionRole: CompanionDeviceRole = CompanionDeviceRole.CAR_RECEIVER,
     val companionWifiHost: String = "",
     val companionBtAddress: String = "",
+    val companionCloudPin: String = "",
     val gpsSourceMode: GpsSourceMode = GpsSourceMode.PHONE_PRIORITY,
     val assistantName: String = WakeWordMatcher.DEFAULT_NAME,
     val assistantWakeWordEnabled: Boolean = false,
@@ -211,6 +212,7 @@ class LauncherPreferences(private val context: Context) {
         val COMPANION_ROLE = stringPreferencesKey("companion_role")
         val COMPANION_WIFI_HOST = stringPreferencesKey("companion_wifi_host")
         val COMPANION_BT_ADDRESS = stringPreferencesKey("companion_bt_address")
+        val COMPANION_CLOUD_PIN = stringPreferencesKey("companion_cloud_pin")
         val GPS_SOURCE_MODE = stringPreferencesKey("gps_source_mode")
         val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
         val ASSISTANT_WAKE_WORD_ENABLED = booleanPreferencesKey("assistant_wake_word_enabled")
@@ -477,6 +479,7 @@ class LauncherPreferences(private val context: Context) {
             companionRole = CompanionDeviceRole.fromKey(prefs[Keys.COMPANION_ROLE]),
             companionWifiHost = prefs[Keys.COMPANION_WIFI_HOST].orEmpty(),
             companionBtAddress = prefs[Keys.COMPANION_BT_ADDRESS].orEmpty(),
+            companionCloudPin = prefs[Keys.COMPANION_CLOUD_PIN].orEmpty(),
             gpsSourceMode = GpsSourceMode.fromKey(prefs[Keys.GPS_SOURCE_MODE]),
             assistantName = WakeWordMatcher.sanitizeName(prefs[Keys.ASSISTANT_NAME].orEmpty()),
             assistantWakeWordEnabled = prefs[Keys.ASSISTANT_WAKE_WORD_ENABLED] ?: false,
@@ -899,6 +902,10 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setCompanionBtAddress(address: String) {
         context.veloDataStore.edit { it[Keys.COMPANION_BT_ADDRESS] = address.trim() }
+    }
+
+    suspend fun setCompanionCloudPin(pin: String) {
+        context.veloDataStore.edit { it[Keys.COMPANION_CLOUD_PIN] = CloudLinkValidator.sanitizePinInput(pin) }
     }
 
     suspend fun setGpsSourceMode(mode: GpsSourceMode) {
