@@ -106,7 +106,7 @@ fun onGoogleSignInClicked(
 ) {
     val app = ensureFirebaseInitialized(context.applicationContext)
     if (app == null) {
-        onAuthError("Firebase no está inicializado en esta instalación.")
+        onAuthError("Firebase no está inicializado: falta app/google-services.json al compilar este APK.")
         return
     }
     val auth = FirebaseAuth.getInstance(app)
