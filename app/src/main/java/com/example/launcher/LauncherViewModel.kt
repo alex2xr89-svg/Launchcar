@@ -2065,7 +2065,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onGoogleAuthSuccess() {
-        cloudLinkController.refreshNow()
+        cloudLinkController.onAuthCompleted()
     }
 
     suspend fun prepareCloudSignOut() {

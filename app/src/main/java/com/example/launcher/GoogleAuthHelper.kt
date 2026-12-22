@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -125,22 +126,70 @@ fun onGoogleSignInClicked(
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val response = credentialManager.getCredential(activity, request)
+            val cred = response.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val googleCred = try {
+                    GoogleIdTokenCredential.createFrom(cred.data)
+                } catch (e: Exception) {
+                    Log.e("Auth", "Failed to parse GoogleIdTokenCredential", e)
+                    onAuthError("No se pudo leer la credencial de Google: ${e.message ?: e.javaClass.simpleName}")
+                    return@launch
+                }
+                val token = googleCred.idToken
+                if (token.isBlank()) {
+                    onAuthError("Google no devolvió un token válido (idToken vacío).")
+                    return@launch
+                }
+                try {
+                    val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                    if (result.user == null) {
+                        onAuthError("Firebase Auth no devolvió ningún usuario tras iniciar sesión.")
+                        return@launch
+                    }
+                    onAuthSuccess()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("Auth", "Firebase signInWithCredential failed", e)
+                    onAuthError(
+                        "Error al autenticar en Firebase: " +
+                            (e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+                    )
+                }
             } else {
-                onAuthError("Tipo de credencial inesperado.")
+                onAuthError("Tipo de credencial inesperado: ${cred.type}")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val rawMsg = e.message.orEmpty()
+            Log.w("Auth", "Google Sign-In cancelled/dismissed: $rawMsg", e)
+            val looksLikeConfigError = rawMsg.contains("28444") ||
+                rawMsg.contains("developer", ignoreCase = true) ||
+                rawMsg.contains("reauth", ignoreCase = true) ||
+                rawMsg.contains("sha", ignoreCase = true) ||
+                rawMsg.contains("console", ignoreCase = true) ||
+                rawMsg.contains("misconfig", ignoreCase = true)
+            if (looksLikeConfigError) {
+                onAuthError("Google rechazó la firma del APK (SHA-1). Revisa debug.keystore.base64 y Firebase Auth: $rawMsg")
+            } else if (rawMsg.isNotBlank()) {
+                onAuthError("Inicio de sesión cancelado: $rawMsg")
+            } else {
+                onAuthError("Inicio de sesión cancelado o bloqueado por Google Play Services.")
+            }
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "CredentialManager error (${e.type})", e)
+            val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                ?: e.message?.takeIf { it.isNotBlank() }
+                ?: e.type
+            onAuthError("Error de Google Sign-In: $detail")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "No se pudo iniciar sesión con Google.")
+            onAuthError(
+                e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "No se pudo iniciar sesión con Google (${e.javaClass.simpleName})."
+            )
         }
     }
 }

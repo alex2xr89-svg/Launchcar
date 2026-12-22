@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,9 +63,9 @@ import com.example.launcher.CloudLinkValidator
 import com.example.launcher.CompanionBridgeRepository
 import com.example.launcher.CompanionBridgeUiState
 import com.example.launcher.CompanionDeviceRole
+import com.example.launcher.GoogleSignInActivity
 import com.example.launcher.QrCodeGenerator
 import com.example.launcher.QrPairingPayload
-import com.example.launcher.onGoogleSignInClicked
 import com.example.launcher.signOutFromGoogle
 
 @Composable
@@ -79,11 +83,27 @@ fun CloudLinkPanel(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { CredentialManager.create(context.applicationContext) }
 
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var pinInputDraft by remember(cloudLink.pin) { mutableStateOf(cloudLink.pin) }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isSigningIn = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            authError = null
+            onGoogleAuthSuccess()
+        } else {
+            val message = result.data?.getStringExtra(GoogleSignInActivity.EXTRA_AUTH_ERROR)
+                ?.takeIf { it.isNotBlank() }
+                ?: "Inicio de sesión cancelado o sin respuesta de Google."
+            authError = message
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     val projectId = remember { "gen-lang-client-0872075370" }
     val databaseId = remember(context) {
@@ -167,22 +187,14 @@ fun CloudLinkPanel(
                         onClick = {
                             authError = null
                             isSigningIn = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onAuthSuccess = {
-                                    isSigningIn = false
-                                    onGoogleAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isSigningIn = false
-                                    authError = msg
-                                },
-                                onAuthCancelled = {
-                                    isSigningIn = false
-                                }
-                            )
+                            try {
+                                googleSignInLauncher.launch(GoogleSignInActivity.createIntent(context))
+                            } catch (e: Exception) {
+                                isSigningIn = false
+                                val msg = "No se pudo abrir Google Sign-In: ${e.message ?: e.javaClass.simpleName}"
+                                authError = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
                         },
                         enabled = !isSigningIn,
                         modifier = Modifier
@@ -200,9 +212,11 @@ fun CloudLinkPanel(
                         }
                         Text(text = stringResource(R.string.cloud_link_sign_in_google))
                     }
-                    if (!authError.isNullOrBlank()) {
+                    val visibleError = authError?.takeIf { it.isNotBlank() }
+                        ?: cloudLink.errorMessage?.takeIf { it.isNotBlank() }
+                    if (visibleError != null) {
                         Text(
-                            text = authError.orEmpty(),
+                            text = visibleError,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.testTag("cloud_link_auth_error")

@@ -91,13 +91,51 @@ class CloudLinkController(
     }
 
     fun refreshNow() {
-        val uid = currentAuthUserId() ?: return
+        start()
+        val user = currentAuthUser() ?: return
+        if (!_state.value.isSignedIn || _state.value.userId != user.uid) {
+            _state.update {
+                it.copy(
+                    isSignedIn = true,
+                    userEmail = user.email,
+                    userId = user.uid,
+                    errorMessage = null
+                )
+            }
+        }
         val role = currentRole
         val pin = currentPin
-        if (role == CompanionDeviceRole.OFF || !CloudLinkValidator.isValidPin(pin)) return
-        scope.launch {
-            ensureSessionSynced(uid, role, pin)
+        if (role == CompanionDeviceRole.OFF) return
+        if (!CloudLinkValidator.isValidPin(pin)) {
+            syncWithPreferences(role, pin)
+            return
         }
+        scope.launch {
+            ensureSessionSynced(user.uid, role, pin)
+        }
+    }
+
+    fun onAuthCompleted() {
+        start()
+        val user = currentAuthUser()
+        if (user == null) {
+            _state.update {
+                it.copy(
+                    isSignedIn = false,
+                    errorMessage = "Google devolvió la cuenta pero Firebase Auth no guardó la sesión."
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                isSignedIn = true,
+                userEmail = user.email,
+                userId = user.uid,
+                errorMessage = null
+            )
+        }
+        syncWithPreferences(currentRole, currentPin)
     }
 
     fun regeneratePin() {
@@ -501,12 +539,14 @@ class CloudLinkController(
         lastBatteryTs = -1L
     }
 
-    private fun currentAuthUserId(): String? {
-        val app = ensureFirebaseInitialized(context.applicationContext) ?: return null
-        return runCatching { FirebaseAuth.getInstance(app).currentUser?.uid }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-    }
+    private fun currentAuthUser() =
+        ensureFirebaseInitialized(context.applicationContext)?.let { app ->
+            runCatching { FirebaseAuth.getInstance(app).currentUser }
+                .getOrNull()
+                ?.takeIf { it.uid.isNotBlank() }
+        }
+
+    private fun currentAuthUserId(): String? = currentAuthUser()?.uid
 
     private fun getOrCreateRepository(): CloudLinkRepository? {
         repo?.let { return it }
