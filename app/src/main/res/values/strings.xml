@@ -420,6 +420,8 @@
     <string name="cloud_link_sign_in_google">Iniciar sesión con Google</string>
     <string name="cloud_link_sign_in_browser">Usar navegador (alternativo)</string>
     <string name="cloud_link_auth_connecting">Conectando con Google…</string>
+    <string name="cloud_link_auth_waiting_picker">Selecciona tu cuenta de Google…</string>
+    <string name="cloud_link_auth_verifying_firebase">Verificando cuenta en Firebase…</string>
     <string name="cloud_link_auth_opening_browser">Abriendo navegador para iniciar sesión…</string>
     <string name="cloud_link_auth_cancel">Cancelar</string>
     <string name="cloud_link_sign_out">Salir</string>

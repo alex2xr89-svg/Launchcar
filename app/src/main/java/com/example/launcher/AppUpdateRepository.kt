@@ -68,6 +68,11 @@ object AppUpdateRepository {
         return "https://github.com/$slug/releases/latest/download/$APK_ASSET_NAME"
     }
 
+    fun releaseApiUrl(repoSlug: String): String {
+        val slug = normalizeRepoSlug(repoSlug)
+        return "https://api.github.com/repos/$slug/releases/latest"
+    }
+
     suspend fun checkForUpdate(
         repoSlug: String,
         currentVersionCode: Int,
@@ -87,9 +92,22 @@ object AppUpdateRepository {
             }
             val statusCode = connection.responseCode
             if (statusCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                return@withContext AppUpdateCheckState.Error(
-                    "No se encontró version.json en GitHub Releases ($slug)."
-                )
+                val apiInfo = fetchLatestReleaseFromApi(slug, currentVersionName)
+                    ?: return@withContext AppUpdateCheckState.Error(
+                        "Aún no hay un Release con version.json en GitHub ($slug). Publica una versión (tag v*) o ejecuta el workflow de GitHub Actions en main."
+                    )
+                return@withContext if (isNewerVersion(apiInfo, currentVersionCode, currentVersionName)) {
+                    AppUpdateCheckState.UpdateAvailable(
+                        info = apiInfo,
+                        currentVersionName = currentVersionName,
+                        currentVersionCode = currentVersionCode
+                    )
+                } else {
+                    AppUpdateCheckState.UpToDate(
+                        currentVersionName = currentVersionName,
+                        currentVersionCode = currentVersionCode
+                    )
+                }
             }
             if (statusCode !in 200..299) {
                 return@withContext AppUpdateCheckState.Error(
@@ -122,6 +140,64 @@ object AppUpdateRepository {
             connection?.disconnect()
         }
     }
+
+    private fun fetchLatestReleaseFromApi(
+        slug: String,
+        currentVersionName: String
+    ): AppUpdateInfo? {
+        var apiConn: HttpURLConnection? = null
+        return try {
+            apiConn = (URL(releaseApiUrl(slug)).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "VeloLauncher/$currentVersionName")
+            }
+            if (apiConn.responseCode !in 200..299) return null
+            val body = apiConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseGitHubReleaseApiJson(body, slug)
+        } catch (_: Exception) {
+            null
+        } finally {
+            apiConn?.disconnect()
+        }
+    }
+
+    fun parseGitHubReleaseApiJson(raw: String, repoSlug: String = DEFAULT_GITHUB_REPO): AppUpdateInfo? = runCatching {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{")) return null
+        val json = JSONObject(trimmed)
+        val tagName = json.optString("tag_name", "").trim()
+        val assets = json.optJSONArray("assets")
+        var apkUrl = ""
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "")
+                val downloadUrl = asset.optString("browser_download_url", "").trim()
+                if (name.equals(APK_ASSET_NAME, ignoreCase = true) && downloadUrl.isNotBlank()) {
+                    apkUrl = downloadUrl
+                    break
+                }
+                if (apkUrl.isBlank() && name.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotBlank()) {
+                    apkUrl = downloadUrl
+                }
+            }
+        }
+        if (apkUrl.isBlank()) return null
+        val notes = json.optString("body", "").trim()
+        val publishedAt = json.optString("published_at", "").trim()
+        val cleanVersion = tagName.removePrefix("v").removePrefix("V").ifBlank { "1.0" }
+        AppUpdateInfo(
+            versionCode = 0,
+            versionName = cleanVersion,
+            downloadUrl = apkUrl,
+            releaseNotes = notes,
+            publishedAt = publishedAt
+        )
+    }.getOrNull()
 
     fun parseVersionJson(raw: String, repoSlug: String = DEFAULT_GITHUB_REPO): AppUpdateInfo? = runCatching {
         val trimmed = raw.trim()

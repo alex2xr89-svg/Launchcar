@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -33,21 +34,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.flow.first
 import com.example.R
 import com.example.ui.theme.LauncherThemeMode
 import com.example.ui.theme.VeloLauncherTheme
+import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
@@ -55,23 +58,28 @@ import com.google.firebase.auth.OAuthProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Dedicated opaque Activity (launchMode="standard") hosting Google Sign-In
  * outside MainActivity's singleTask/clearTaskOnLaunch HOME task.
  *
- * Supports both Jetpack Credential Manager (waiting for RESUMED + window attach)
- * and Firebase Auth browser OAuth (OAuthProvider("google.com")) for car head units
- * whose Play Services immediately cancels Credential Manager sheets.
+ * Supports both Jetpack Credential Manager (with CancellationSignal + step-specific
+ * timeouts) and Firebase Auth browser OAuth (OAuthProvider("google.com")) for car
+ * head units whose Play Services cancels or hangs Credential Manager sheets.
  */
 class GoogleSignInActivity : ComponentActivity() {
 
     private var launchedRequest = false
     private var statusMessageRes by mutableStateOf(R.string.cloud_link_auth_connecting)
     private var finishedWithResult = false
+    private var activeCancellationSignal: CancellationSignal? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +128,7 @@ class GoogleSignInActivity : ComponentActivity() {
                                     OutlinedButton(
                                         onClick = {
                                             if (!finishedWithResult) {
+                                                cancelActiveCredentialRequest()
                                                 val app = ensureFirebaseInitialized(applicationContext)
                                                 if (app != null) {
                                                     launchedRequest = true
@@ -136,6 +145,7 @@ class GoogleSignInActivity : ComponentActivity() {
                                 }
                                 OutlinedButton(
                                     onClick = {
+                                        cancelActiveCredentialRequest()
                                         finishWithError(
                                             message = "Inicio de sesión cancelado.",
                                             suggestBrowserFallback = authMethod == METHOD_CREDENTIAL_MANAGER
@@ -169,6 +179,7 @@ class GoogleSignInActivity : ComponentActivity() {
         val pendingTask = auth.pendingAuthResult
         if (pendingTask != null) {
             launchedRequest = true
+            statusMessageRes = R.string.cloud_link_auth_verifying_firebase
             observeBrowserAuthTask(pendingTask)
             return
         }
@@ -203,6 +214,37 @@ class GoogleSignInActivity : ComponentActivity() {
         delay(WINDOW_SETTLE_DELAY_MS)
     }
 
+    private fun cancelActiveCredentialRequest() {
+        runCatching { activeCancellationSignal?.cancel() }
+        activeCancellationSignal = null
+    }
+
+    private suspend fun getCredentialWithSignal(
+        credentialManager: CredentialManager,
+        request: GetCredentialRequest,
+        signal: CancellationSignal
+    ): GetCredentialResponse = suspendCancellableCoroutine { cont ->
+        val executor = ContextCompat.getMainExecutor(this)
+        cont.invokeOnCancellation {
+            runCatching { signal.cancel() }
+        }
+        credentialManager.getCredentialAsync(
+            context = this,
+            request = request,
+            cancellationSignal = signal,
+            executor = executor,
+            callback = object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                override fun onResult(result: GetCredentialResponse) {
+                    if (cont.isActive) cont.resume(result)
+                }
+
+                override fun onError(e: GetCredentialException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+            }
+        )
+    }
+
     private suspend fun launchCredentialManagerSignIn(auth: FirebaseAuth) {
         val clientId = resolveStringResource(this, RES_DEFAULT_WEB_CLIENT_ID)
         if (clientId.isNullOrEmpty()) {
@@ -213,20 +255,25 @@ class GoogleSignInActivity : ComponentActivity() {
             return
         }
 
+        statusMessageRes = R.string.cloud_link_auth_waiting_picker
         val credentialManager = CredentialManager.create(this)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
             .build()
 
+        val signal = CancellationSignal()
+        activeCancellationSignal = signal
         val startedAtMs = SystemClock.elapsedRealtime()
         try {
             val response = withTimeoutOrNull(CREDENTIAL_TIMEOUT_MS) {
-                credentialManager.getCredential(this@GoogleSignInActivity, request)
+                getCredentialWithSignal(credentialManager, request, signal)
             }
+            activeCancellationSignal = null
             if (response == null) {
+                runCatching { signal.cancel() }
                 finishWithError(
-                    message = "Tiempo de espera agotado con Google Play Services. Prueba «Usar navegador (alternativo)».",
+                    message = "Google Play Services no respondió tras seleccionar la cuenta. Usa «Usar navegador (alternativo)».",
                     suggestBrowserFallback = true
                 )
                 return
@@ -261,8 +308,11 @@ class GoogleSignInActivity : ComponentActivity() {
                 return
             }
 
+            statusMessageRes = R.string.cloud_link_auth_verifying_firebase
             val authResult = try {
-                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeoutOrNull(FIREBASE_AUTH_TIMEOUT_MS) {
+                    auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -275,8 +325,17 @@ class GoogleSignInActivity : ComponentActivity() {
                 return
             }
 
+            if (authResult == null) {
+                finishWithError(
+                    message = "Firebase Auth no respondió a tiempo al verificar tu cuenta. Revisa tu conexión o usa «Usar navegador (alternativo)».",
+                    suggestBrowserFallback = true
+                )
+                return
+            }
+
             finishWithUser(authResult)
         } catch (e: GetCredentialCancellationException) {
+            activeCancellationSignal = null
             val elapsedMs = SystemClock.elapsedRealtime() - startedAtMs
             Log.w(TAG, "Google Sign-In cancelled/dismissed after ${elapsedMs}ms: ${e.message}", e)
             val advice = classifyCredentialCancellation(e.message, elapsedMs)
@@ -285,6 +344,7 @@ class GoogleSignInActivity : ComponentActivity() {
                 suggestBrowserFallback = advice.suggestBrowserFallback
             )
         } catch (e: GetCredentialException) {
+            activeCancellationSignal = null
             Log.e(TAG, "CredentialManager error (${e.type})", e)
             val advice = classifyCredentialFailure(e.errorMessage?.toString() ?: e.message, e.type)
             finishWithError(
@@ -292,8 +352,10 @@ class GoogleSignInActivity : ComponentActivity() {
                 suggestBrowserFallback = advice.suggestBrowserFallback
             )
         } catch (e: CancellationException) {
+            activeCancellationSignal = null
             throw e
         } catch (e: Exception) {
+            activeCancellationSignal = null
             Log.e(TAG, "Unexpected Google Sign-In failure", e)
             finishWithError(
                 message = e.localizedMessage?.takeIf { it.isNotBlank() }
@@ -369,6 +431,11 @@ class GoogleSignInActivity : ComponentActivity() {
         outState.putBoolean(KEY_LAUNCHED, launchedRequest)
     }
 
+    override fun onDestroy() {
+        cancelActiveCredentialRequest()
+        super.onDestroy()
+    }
+
     private fun finishWithError(
         message: String,
         suggestBrowserFallback: Boolean
@@ -389,7 +456,8 @@ class GoogleSignInActivity : ComponentActivity() {
         private const val TAG = "GoogleSignInActivity"
         private const val RES_DEFAULT_WEB_CLIENT_ID = "default_web_client_id"
         private const val KEY_LAUNCHED = "launched_credential_request"
-        private const val CREDENTIAL_TIMEOUT_MS = 90_000L
+        private const val CREDENTIAL_TIMEOUT_MS = 25_000L
+        private const val FIREBASE_AUTH_TIMEOUT_MS = 20_000L
         private const val WINDOW_READY_TIMEOUT_MS = 1_500L
         private const val WINDOW_SETTLE_DELAY_MS = 180L
 

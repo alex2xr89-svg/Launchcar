@@ -536,6 +536,39 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `app update repository parses github release api fallback json`() {
+    val apiJson = """
+      {
+        "tag_name": "v1.4.0",
+        "body": "Mejoras de enlace",
+        "published_at": "2026-12-23T12:00:00Z",
+        "assets": [
+          {
+            "name": "notes.txt",
+            "browser_download_url": "https://github.com/alex2xr89/Launchcar/releases/download/v1.4.0/notes.txt"
+          },
+          {
+            "name": "Velo-debug.apk",
+            "browser_download_url": "https://github.com/alex2xr89/Launchcar/releases/download/v1.4.0/Velo-debug.apk"
+          }
+        ]
+      }
+    """.trimIndent()
+    val parsed = com.example.launcher.AppUpdateRepository.parseGitHubReleaseApiJson(apiJson, "alex2xr89/Launchcar")
+    assertNotNull(parsed)
+    assertEquals("1.4.0", parsed!!.versionName)
+    assertEquals(
+      "https://github.com/alex2xr89/Launchcar/releases/download/v1.4.0/Velo-debug.apk",
+      parsed.downloadUrl
+    )
+    assertEquals("Mejoras de enlace", parsed.releaseNotes)
+    assertEquals(
+      true,
+      com.example.launcher.AppUpdateRepository.isNewerVersion(parsed, currentVersionCode = 1, currentVersionName = "1.0")
+    )
+  }
+
+  @Test
   fun `odometer card renders tech glow gauge and white black background options`() {
     composeTestRule.mainClock.autoAdvance = false
     composeTestRule.setContent {

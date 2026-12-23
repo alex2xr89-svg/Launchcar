@@ -81,16 +81,26 @@ jobs:
             version.json
           if-no-files-found: error
 
-      - name: Publicar en GitHub Releases (etiquetas v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publicar en GitHub Releases (main/master y etiquetas v*)
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="Velo ${TAG} (build ${{ steps.meta.outputs.version_code }})"
+            NOTES="Versión ${TAG} generada automáticamente con Velo-debug.apk y version.json."
+          else
+            TAG="latest"
+            TITLE="Velo (última compilación · build ${{ steps.meta.outputs.version_code }})"
+            NOTES="Compilación automática desde ${GITHUB_REF_NAME} (${GITHUB_SHA::7})."
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Velo-debug.apk version.json --clobber
+            gh release edit "$TAG" --latest --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" Velo-debug.apk version.json \
-              --title "Velo ${TAG} (build ${{ steps.meta.outputs.version_code }})" \
-              --notes "Versión ${TAG} generada automáticamente con Velo-debug.apk y version.json."
+              --latest \
+              --title "$TITLE" \
+              --notes "$NOTES"
           fi
