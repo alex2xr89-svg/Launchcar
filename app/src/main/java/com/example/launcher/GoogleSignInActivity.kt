@@ -40,7 +40,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
 import com.example.R
 import com.example.ui.theme.LauncherThemeMode
 import com.example.ui.theme.VeloLauncherTheme
@@ -116,6 +116,24 @@ class GoogleSignInActivity : ComponentActivity() {
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center
                                 )
+                                if (authMethod == METHOD_CREDENTIAL_MANAGER) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (!finishedWithResult) {
+                                                val app = ensureFirebaseInitialized(applicationContext)
+                                                if (app != null) {
+                                                    launchedRequest = true
+                                                    launchBrowserOAuth(FirebaseAuth.getInstance(app))
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("google_sign_in_switch_browser_button")
+                                    ) {
+                                        Text(text = stringResource(R.string.cloud_link_sign_in_browser))
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         finishWithError(
@@ -159,18 +177,18 @@ class GoogleSignInActivity : ComponentActivity() {
         if (launchedRequest) return
 
         lifecycleScope.launch {
-            // Wait until the Activity is genuinely resumed and its window is attached
-            // so Play Services / Credential Manager does not immediately cancel the prompt.
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                if (launchedRequest || finishedWithResult) return@repeatOnLifecycle
-                awaitWindowReady()
-                if (launchedRequest || finishedWithResult) return@repeatOnLifecycle
-                launchedRequest = true
-                if (authMethod == METHOD_BROWSER_OAUTH) {
-                    launchBrowserOAuth(auth)
-                } else {
-                    launchCredentialManagerSignIn(auth)
-                }
+            // Wait until the Activity reaches RESUMED once, without repeatOnLifecycle,
+            // because opening the Google Sign-In sheet pauses this Activity and
+            // repeatOnLifecycle would cancel getCredential() before the result returns.
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            if (launchedRequest || finishedWithResult) return@launch
+            awaitWindowReady()
+            if (launchedRequest || finishedWithResult) return@launch
+            launchedRequest = true
+            if (authMethod == METHOD_BROWSER_OAUTH) {
+                launchBrowserOAuth(auth)
+            } else {
+                launchCredentialManagerSignIn(auth)
             }
         }
     }
