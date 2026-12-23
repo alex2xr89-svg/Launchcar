@@ -383,7 +383,7 @@ fun OpenStreetMapViewport(
                     )
                     // Start marker dot (emerald green when custom trip origin is set)
                     val startPt = project(mapsState.routePoints.first().first, mapsState.routePoints.first().second)
-                    val startDotColor = if (mapsState.tripOriginLat != null) Color(0xFF22C55E) else innerRouteColor
+                    val startDotColor = if (mapsState.tripOriginLat != null) innerRouteColor else secondaryColor
                     drawCircle(color = Color.White, radius = 6.5.dp.toPx(), center = startPt)
                     drawCircle(color = startDotColor, radius = 4.2.dp.toPx(), center = startPt)
                 }

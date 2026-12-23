@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.launcher.LauncherUiState
 import com.example.launcher.WeatherRepository
@@ -437,6 +438,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  @Config(qualifiers = "w1280dp-h720dp-mdpi")
   fun `settings screen renders visualizers backgrounds colors and odometer modes without crash`() {
     composeTestRule.mainClock.autoAdvance = false
     composeTestRule.setContent {
@@ -471,16 +473,66 @@ class ExampleRobolectricTest {
       }
     }
 
+    fun settleCrossfade() {
+      composeTestRule.waitForIdle()
+      composeTestRule.mainClock.advanceTimeByFrame()
+      composeTestRule.mainClock.advanceTimeBy(400L)
+      composeTestRule.waitForIdle()
+      composeTestRule.mainClock.advanceTimeByFrame()
+      composeTestRule.waitForIdle()
+    }
+
     composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_menu_card_system").assertExists()
+    composeTestRule.onNodeWithTag("settings_menu_card_voice_ai").assertExists()
+    composeTestRule.onNodeWithTag("settings_menu_card_link").assertExists()
+    composeTestRule.onNodeWithTag("settings_menu_card_cards").assertExists().performClick()
+    settleCrossfade()
+    composeTestRule.onNodeWithTag("settings_submenu_back_button").assertExists()
     composeTestRule.onNodeWithTag("visualizer_live_preview").assertExists()
     composeTestRule.onNodeWithTag("visualizer_chip_pulse_ring").assertExists()
     composeTestRule.onNodeWithTag("odometer_mode_chip_tech_glow").assertExists()
     composeTestRule.onNodeWithTag("odometer_mode_chip_rally_twin").assertExists()
     composeTestRule.onNodeWithTag("settings_odometer_bg_white").assertExists()
     composeTestRule.onNodeWithTag("settings_odometer_bg_black").assertExists()
+
+    composeTestRule.onNodeWithTag("settings_submenu_back_button").performClick()
+    settleCrossfade()
+    composeTestRule.onNodeWithTag("settings_menu_card_appearance").assertExists().performClick()
+    settleCrossfade()
     composeTestRule.onNodeWithTag("bg_chip_carbon_amber").assertExists()
     composeTestRule.onNodeWithTag("color_chip_neon_purple").assertExists()
     composeTestRule.onNodeWithTag("color_chip_neon_green").assertExists()
+    composeTestRule.onNodeWithTag("color_chip_normal_mint").assertExists()
+    composeTestRule.onNodeWithTag("color_chip_neon_white").assertExists()
+
+    composeTestRule.onNodeWithTag("settings_submenu_back_button").performClick()
+    settleCrossfade()
+    composeTestRule.onNodeWithTag("settings_menu_card_updates").assertExists().performClick()
+    settleCrossfade()
+    composeTestRule.onNodeWithTag("settings_update_check_button").assertExists()
+  }
+
+  @Test
+  fun `app update repository parses github release version json`() {
+    val json = """
+      {
+        "versionCode": 4,
+        "versionName": "1.3.0",
+        "apkUrl": "https://github.com/alex2xr89/Launchcar/releases/download/v1.3.0/Velo-debug.apk",
+        "notes": "32 colores y menú por tarjetas"
+      }
+    """.trimIndent()
+    val parsed = com.example.launcher.AppUpdateRepository.parseVersionJson(json, "alex2xr89/Launchcar")
+    assertNotNull(parsed)
+    assertEquals(4, parsed!!.versionCode)
+    assertEquals("1.3.0", parsed.versionName)
+    assertEquals(
+      "https://github.com/alex2xr89/Launchcar/releases/download/v1.3.0/Velo-debug.apk",
+      parsed.downloadUrl
+    )
+    assertEquals("32 colores y menú por tarjetas", parsed.releaseNotes)
   }
 
   @Test

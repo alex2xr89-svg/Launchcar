@@ -101,8 +101,7 @@ class VoiceSpeechManager(
                             }
                         }
 
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
+                        private fun handleSpeechError() {
                             mainHandler.post {
                                 _state.update { it.copy(isSpeaking = false) }
                                 val followUp = pendingAfterSpeak
@@ -115,8 +114,13 @@ class VoiceSpeechManager(
                             }
                         }
 
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            handleSpeechError()
+                        }
+
                         override fun onError(utteranceId: String?, errorCode: Int) {
-                            onError(utteranceId)
+                            handleSpeechError()
                         }
                     })
                     ttsReady = true

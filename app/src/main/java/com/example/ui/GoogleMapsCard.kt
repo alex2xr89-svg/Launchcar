@@ -621,7 +621,7 @@ fun GoogleMapsCard(
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.55f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height((36f * scale).dp.coerceAtLeast(34.dp))
@@ -636,7 +636,7 @@ fun GoogleMapsCard(
                                     Icon(
                                         imageVector = Icons.Rounded.TripOrigin,
                                         contentDescription = null,
-                                        tint = Color(0xFF22C55E),
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size((16f * scale).dp)
                                     )
                                     Box(
@@ -705,7 +705,7 @@ fun GoogleMapsCard(
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = stringResource(R.string.maps_search_cd),
-                                            tint = Color(0xFF22C55E),
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -784,14 +784,14 @@ fun GoogleMapsCard(
                             Surface(
                                 onClick = { isOriginExpanded = !isOriginExpanded },
                                 color = if (mapsState.tripOriginLabel != null) {
-                                    Color(0xFF22C55E).copy(alpha = 0.16f)
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                 } else {
                                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
                                 },
                                 shape = CircleShape,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (mapsState.tripOriginLabel != null) Color(0xFF22C55E)
+                                    if (mapsState.tripOriginLabel != null) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outline
                                 ),
                                 modifier = Modifier
@@ -806,7 +806,7 @@ fun GoogleMapsCard(
                                     Icon(
                                         imageVector = Icons.Rounded.TripOrigin,
                                         contentDescription = null,
-                                        tint = if (mapsState.tripOriginLabel != null) Color(0xFF22C55E)
+                                        tint = if (mapsState.tripOriginLabel != null) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(13.dp)
                                     )
@@ -922,14 +922,14 @@ fun GoogleMapsCard(
                                     onSendRouteToCar()
                                 },
                                 color = if (showRouteSentFeedback) {
-                                    Color(0xFF22C55E).copy(alpha = 0.22f)
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                                 } else {
                                     MaterialTheme.colorScheme.secondaryContainer
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (showRouteSentFeedback) Color(0xFF22C55E)
+                                    if (showRouteSentFeedback) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.secondary
                                 ),
                                 modifier = Modifier
@@ -945,7 +945,7 @@ fun GoogleMapsCard(
                                         imageVector = if (showRouteSentFeedback) Icons.Rounded.Check
                                         else Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = stringResource(R.string.maps_route_send_to_car),
-                                        tint = if (showRouteSentFeedback) Color(0xFF22C55E)
+                                        tint = if (showRouteSentFeedback) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -955,7 +955,7 @@ fun GoogleMapsCard(
                                             else R.string.maps_route_send_to_car
                                         ),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (showRouteSentFeedback) Color(0xFF22C55E)
+                                        color = if (showRouteSentFeedback) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSecondaryContainer,
                                         maxLines = 1
                                     )

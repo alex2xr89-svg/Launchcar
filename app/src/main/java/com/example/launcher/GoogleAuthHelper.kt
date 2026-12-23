@@ -97,6 +97,57 @@ fun attemptAutoSignIn(
     }
 }
 
+data class GoogleSignInErrorAdvice(
+    val message: String,
+    val suggestBrowserFallback: Boolean
+)
+
+internal const val FAST_CANCEL_THRESHOLD_MS = 2_500L
+
+internal fun classifyCredentialCancellation(
+    rawMessage: String?,
+    elapsedMs: Long
+): GoogleSignInErrorAdvice {
+    val cleanMsg = rawMessage.orEmpty().trim()
+    val looksLikeConfigError = cleanMsg.contains("28444") ||
+        cleanMsg.contains("developer", ignoreCase = true) ||
+        cleanMsg.contains("reauth", ignoreCase = true) ||
+        cleanMsg.contains("sha", ignoreCase = true) ||
+        cleanMsg.contains("console", ignoreCase = true) ||
+        cleanMsg.contains("misconfig", ignoreCase = true)
+    if (looksLikeConfigError) {
+        return GoogleSignInErrorAdvice(
+            message = "Google rechazó la firma del APK (SHA-1). Usa «Usar navegador» o revisa debug.keystore.base64 y Firebase Auth: $cleanMsg",
+            suggestBrowserFallback = true
+        )
+    }
+    val isHeadUnitAutoCancel = elapsedMs in 0L until FAST_CANCEL_THRESHOLD_MS ||
+        cleanMsg.contains("activity is cancelled by the user", ignoreCase = true)
+    if (isHeadUnitAutoCancel) {
+        return GoogleSignInErrorAdvice(
+            message = "Google Play Services canceló la ventana en este equipo. Prueba «Usar navegador (alternativo)».",
+            suggestBrowserFallback = true
+        )
+    }
+    val message = if (cleanMsg.isNotBlank()) {
+        "Inicio de sesión cancelado: $cleanMsg. Si vuelve a cerrarse, prueba «Usar navegador (alternativo)»."
+    } else {
+        "Inicio de sesión cancelado o bloqueado por Google Play Services. Prueba «Usar navegador (alternativo)»."
+    }
+    return GoogleSignInErrorAdvice(message = message, suggestBrowserFallback = true)
+}
+
+internal fun classifyCredentialFailure(
+    errorMessage: String?,
+    fallbackType: String
+): GoogleSignInErrorAdvice {
+    val detail = errorMessage?.trim()?.takeIf { it.isNotBlank() } ?: fallbackType
+    return GoogleSignInErrorAdvice(
+        message = "Error de Google Sign-In: $detail. Puedes intentar «Usar navegador (alternativo)».",
+        suggestBrowserFallback = true
+    )
+}
+
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
@@ -125,6 +176,7 @@ fun onGoogleSignInClicked(
         .addCredentialOption(signInOption)
         .build()
     scope.launch {
+        val startedAtMs = System.currentTimeMillis()
         try {
             val response = credentialManager.getCredential(activity, request)
             val cred = response.credential
@@ -161,27 +213,14 @@ fun onGoogleSignInClicked(
                 onAuthError("Tipo de credencial inesperado: ${cred.type}")
             }
         } catch (e: GetCredentialCancellationException) {
-            val rawMsg = e.message.orEmpty()
-            Log.w("Auth", "Google Sign-In cancelled/dismissed: $rawMsg", e)
-            val looksLikeConfigError = rawMsg.contains("28444") ||
-                rawMsg.contains("developer", ignoreCase = true) ||
-                rawMsg.contains("reauth", ignoreCase = true) ||
-                rawMsg.contains("sha", ignoreCase = true) ||
-                rawMsg.contains("console", ignoreCase = true) ||
-                rawMsg.contains("misconfig", ignoreCase = true)
-            if (looksLikeConfigError) {
-                onAuthError("Google rechazó la firma del APK (SHA-1). Revisa debug.keystore.base64 y Firebase Auth: $rawMsg")
-            } else if (rawMsg.isNotBlank()) {
-                onAuthError("Inicio de sesión cancelado: $rawMsg")
-            } else {
-                onAuthError("Inicio de sesión cancelado o bloqueado por Google Play Services.")
-            }
+            val elapsedMs = System.currentTimeMillis() - startedAtMs
+            Log.w("Auth", "Google Sign-In cancelled/dismissed after ${elapsedMs}ms: ${e.message}", e)
+            val advice = classifyCredentialCancellation(e.message, elapsedMs)
+            onAuthError(advice.message)
         } catch (e: GetCredentialException) {
             Log.e("Auth", "CredentialManager error (${e.type})", e)
-            val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
-                ?: e.message?.takeIf { it.isNotBlank() }
-                ?: e.type
-            onAuthError("Error de Google Sign-In: $detail")
+            val advice = classifyCredentialFailure(e.errorMessage?.toString() ?: e.message, e.type)
+            onAuthError(advice.message)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

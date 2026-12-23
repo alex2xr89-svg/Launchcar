@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -9,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -107,6 +109,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.example.R
 import com.example.launcher.AppEntry
+import com.example.launcher.AppUpdateCheckState
 import com.example.launcher.CarEqualizerRepository
 import com.example.launcher.ChatAppType
 import com.example.launcher.CompanionBridgeRepository
@@ -186,11 +189,22 @@ fun SettingsScreen(
     onAddPhotos: (List<Uri>) -> Unit = {},
     onSendPhotosToCar: () -> Unit = {},
     onClearAllPhotos: () -> Unit = {},
+    appUpdateState: AppUpdateCheckState = AppUpdateCheckState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onShowUpdateDialog: () -> Unit = {},
+    onOpenUpdateDownload: (Context) -> Unit = {},
+    onOpenReleasesPage: (Context) -> Unit = {},
+    onSetUpdateRepoSlug: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onBack)
-
     val context = LocalContext.current
+    var activeSubScreen by remember { mutableStateOf<SettingsSubScreen?>(null) }
+
+    BackHandler(enabled = activeSubScreen != null) {
+        activeSubScreen = null
+    }
+    BackHandler(enabled = activeSubScreen == null, onBack = onBack)
+
     var showHiddenApps by remember { mutableStateOf(false) }
     var wifiIpDraft by remember(uiState.settings.companionWifiHost) {
         mutableStateOf(uiState.settings.companionWifiHost)
@@ -225,53 +239,69 @@ fun SettingsScreen(
         }
     }
 
+    val linkPhotosPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(PhotoRepository.MAX_PHOTOS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onAddPhotos(uris)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .navigationBarsPadding()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("settings_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.back_cd),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
+        val currentSub = activeSubScreen
+        VeloSubScreenHeader(
+            title = if (currentSub != null) {
+                stringResource(currentSub.titleRes)
+            } else {
+                stringResource(R.string.settings_title)
+            },
+            subtitle = currentSub?.let { stringResource(it.subtitleRes) },
+            onBack = {
+                if (currentSub != null) {
+                    activeSubScreen = null
+                } else {
+                    onBack()
+                }
+            },
+            backTestTag = if (currentSub != null) "settings_submenu_back_button" else "settings_back_button"
+        )
 
-        Column(
+        Crossfade(
+            targetState = currentSub,
+            label = "settings_submenu_crossfade",
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp)
-                .padding(top = 6.dp, bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        ) { targetSub ->
+            val scrollState = remember(targetSub) { androidx.compose.foundation.ScrollState(0) }
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 6.dp, bottom = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = if (targetSub == null) 860.dp else 680.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    when (targetSub) {
+                        null -> {
+                            SettingsMenuHub(
+                                uiState = uiState,
+                                appUpdateState = appUpdateState,
+                                onSelectSubScreen = { activeSubScreen = it }
+                            )
+                        }
+                        SettingsSubScreen.SYSTEM -> {
                 SettingsSection(title = stringResource(R.string.settings_section_system)) {
                     Row(
                         modifier = Modifier
@@ -335,6 +365,8 @@ fun SettingsScreen(
                         onCheckedChange = onSetStartOnBoot
                     )
                 }
+                        }
+                        SettingsSubScreen.VOICE_AI -> {
 
                 SettingsSection(title = stringResource(R.string.settings_section_voice_ai)) {
                     Column(
@@ -565,6 +597,8 @@ fun SettingsScreen(
                         }
                     }
                 }
+                        }
+                        SettingsSubScreen.LINK -> {
 
                 SettingsSection(title = stringResource(R.string.settings_section_link)) {
                     val bridge = uiState.companionBridge
@@ -963,14 +997,6 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                    val linkPhotosPicker = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.PickMultipleVisualMedia(PhotoRepository.MAX_PHOTOS)
-                    ) { uris ->
-                        if (uris.isNotEmpty()) {
-                            onAddPhotos(uris)
-                        }
-                    }
-
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1088,6 +1114,8 @@ fun SettingsScreen(
                         }
                     }
                 }
+                        }
+                        SettingsSubScreen.CARDS -> {
 
                 SettingsSection(title = stringResource(R.string.settings_section_cards)) {
                     SettingsSwitchRow(
@@ -1349,6 +1377,8 @@ fun SettingsScreen(
                         )
                     }
                 }
+                        }
+                        SettingsSubScreen.EQUALIZER -> {
 
                 // Dedicated Equalizer section (moved out of dashboard cards into Settings)
                 SettingsSection(title = stringResource(R.string.settings_card_equalizer_title)) {
@@ -1515,6 +1545,8 @@ fun SettingsScreen(
                         }
                     }
                 }
+                        }
+                        SettingsSubScreen.NOTIFICATIONS -> {
 
                 // Dedicated Notifications section (moved out of dashboard cards into Settings)
                 SettingsSection(title = stringResource(R.string.notifications_card_title)) {
@@ -1677,6 +1709,8 @@ fun SettingsScreen(
                         }
                     }
                 }
+                        }
+                        SettingsSubScreen.APPEARANCE -> {
 
                 SettingsSection(title = stringResource(R.string.settings_section_power)) {
                     Column(modifier = Modifier.padding(20.dp)) {
@@ -1761,7 +1795,15 @@ fun SettingsScreen(
                                 LauncherAccentStyle.NORMAL_CRIMSON to stringResource(R.string.color_normal_crimson),
                                 LauncherAccentStyle.NORMAL_VIOLET to stringResource(R.string.color_normal_violet),
                                 LauncherAccentStyle.NORMAL_GOLD to stringResource(R.string.color_normal_gold),
-                                LauncherAccentStyle.NORMAL_ICE to stringResource(R.string.color_normal_ice)
+                                LauncherAccentStyle.NORMAL_ICE to stringResource(R.string.color_normal_ice),
+                                LauncherAccentStyle.NORMAL_CORAL to stringResource(R.string.color_normal_coral),
+                                LauncherAccentStyle.NORMAL_INDIGO to stringResource(R.string.color_normal_indigo),
+                                LauncherAccentStyle.NORMAL_ROSE to stringResource(R.string.color_normal_rose),
+                                LauncherAccentStyle.NORMAL_LIME to stringResource(R.string.color_normal_lime),
+                                LauncherAccentStyle.NORMAL_COPPER to stringResource(R.string.color_normal_copper),
+                                LauncherAccentStyle.NORMAL_SKY to stringResource(R.string.color_normal_sky),
+                                LauncherAccentStyle.NORMAL_SLATE to stringResource(R.string.color_normal_slate),
+                                LauncherAccentStyle.NORMAL_MINT to stringResource(R.string.color_normal_mint)
                             ),
                             selectedStyle = uiState.settings.accentStyle,
                             onSelect = onSetAccentStyle
@@ -1785,7 +1827,14 @@ fun SettingsScreen(
                                 LauncherAccentStyle.NEON_RED to stringResource(R.string.color_neon_red),
                                 LauncherAccentStyle.NEON_BLUE to stringResource(R.string.color_neon_blue),
                                 LauncherAccentStyle.NEON_GOLD to stringResource(R.string.color_neon_gold),
-                                LauncherAccentStyle.NEON_GREEN to stringResource(R.string.color_neon_green)
+                                LauncherAccentStyle.NEON_GREEN to stringResource(R.string.color_neon_green),
+                                LauncherAccentStyle.NEON_PINK to stringResource(R.string.color_neon_pink),
+                                LauncherAccentStyle.NEON_TEAL to stringResource(R.string.color_neon_teal),
+                                LauncherAccentStyle.NEON_ICE to stringResource(R.string.color_neon_ice),
+                                LauncherAccentStyle.NEON_VIOLET to stringResource(R.string.color_neon_violet),
+                                LauncherAccentStyle.NEON_CORAL to stringResource(R.string.color_neon_coral),
+                                LauncherAccentStyle.NEON_AMBER to stringResource(R.string.color_neon_amber),
+                                LauncherAccentStyle.NEON_WHITE to stringResource(R.string.color_neon_white)
                             ),
                             selectedStyle = uiState.settings.accentStyle,
                             onSelect = onSetAccentStyle
@@ -1830,6 +1879,8 @@ fun SettingsScreen(
                         onCheckedChange = onSetUse24HourClock
                     )
                 }
+                        }
+                        SettingsSubScreen.APPS_DIAGNOSTICS -> {
 
                 SettingsSection(title = stringResource(R.string.settings_section_apps)) {
                     Row(
@@ -1942,6 +1993,21 @@ fun SettingsScreen(
                                 text = stringResource(R.string.settings_perf_zero_services),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                        }
+                        SettingsSubScreen.UPDATES -> {
+                            UpdatesSubScreenContent(
+                                context = context,
+                                configuredRepoSlug = uiState.settings.updateRepoSlug,
+                                appUpdateState = appUpdateState,
+                                onCheckForUpdates = onCheckForUpdates,
+                                onShowUpdateDialog = onShowUpdateDialog,
+                                onOpenUpdateDownload = onOpenUpdateDownload,
+                                onOpenReleasesPage = onOpenReleasesPage,
+                                onSetUpdateRepoSlug = onSetUpdateRepoSlug
                             )
                         }
                     }

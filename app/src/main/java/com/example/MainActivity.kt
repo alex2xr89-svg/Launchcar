@@ -50,11 +50,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import com.example.launcher.AppEntry
+import com.example.launcher.AppUpdateCheckState
 import com.example.launcher.LauncherViewModel
 import com.example.launcher.VoiceNavigationEvent
 import com.example.launcher.configureAppCheck
 import com.example.ui.AppActionSheet
 import com.example.ui.AppDrawerScreen
+import com.example.ui.AppUpdateDialog
 import com.example.ui.BottomTaskbar
 import com.example.ui.CarChatBannerCard
 import com.example.ui.CarMessagesInboxOverlay
@@ -176,6 +178,8 @@ private fun VeloLauncherRoot(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val cloudLinkState by viewModel.cloudLinkState.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -587,7 +591,13 @@ private fun VeloLauncherRoot(
                     onOpenChatApp = viewModel::openChatApp,
                     onAddPhotos = viewModel::addPhotosFromPicker,
                     onSendPhotosToCar = viewModel::sendAllPhotosToCar,
-                    onClearAllPhotos = { viewModel.clearAllPhotos() }
+                    onClearAllPhotos = { viewModel.clearAllPhotos() },
+                    appUpdateState = appUpdateState,
+                    onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                    onShowUpdateDialog = viewModel::showAvailableUpdateDialog,
+                    onOpenUpdateDownload = viewModel::openUpdateDownload,
+                    onOpenReleasesPage = viewModel::openReleasesPage,
+                    onSetUpdateRepoSlug = viewModel::setUpdateRepoSlug
                 )
             }
 
@@ -660,6 +670,18 @@ private fun VeloLauncherRoot(
             onHide = { viewModel.hideApp(sheetApp) },
             onAppInfo = { viewModel.openAppInfo(sheetApp) },
             onUninstall = { viewModel.uninstallApp(sheetApp) }
+        )
+    }
+
+    val currentUpdateState = appUpdateState
+    if (showUpdateDialog && currentUpdateState is AppUpdateCheckState.UpdateAvailable) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        AppUpdateDialog(
+            updateInfo = currentUpdateState.info,
+            currentVersionName = currentUpdateState.currentVersionName,
+            currentVersionCode = currentUpdateState.currentVersionCode,
+            onDismiss = viewModel::dismissUpdateDialog,
+            onDownload = { viewModel.openUpdateDownload(ctx) }
         )
     }
 }

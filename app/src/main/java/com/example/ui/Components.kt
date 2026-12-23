@@ -760,7 +760,7 @@ fun BottomTaskbar(
                     }
                     val batteryTint = when {
                         batteryPct in 0..20 && !batteryCharging -> MaterialTheme.colorScheme.error
-                        batteryCharging -> Color(0xFF22C55E)
+                        batteryCharging -> MaterialTheme.colorScheme.primary
                         batteryPct >= 0 -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }

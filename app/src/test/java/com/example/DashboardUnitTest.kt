@@ -3,6 +3,8 @@ package com.example
 import com.example.launcher.AndroidAutoLaunchMode
 import com.example.launcher.AndroidAutoRepository
 import com.example.launcher.AppEntry
+import com.example.launcher.AppUpdateInfo
+import com.example.launcher.AppUpdateRepository
 import com.example.launcher.CarChatNotification
 import com.example.launcher.CarEqualizerRepository
 import com.example.launcher.CarMediaRepository
@@ -23,6 +25,8 @@ import com.example.launcher.VeloLinkPacket
 import com.example.launcher.VeloLinkProtocol
 import com.example.launcher.VeloNotificationBridge
 import com.example.launcher.WeatherRepository
+import com.example.launcher.parseCloudSeq
+import com.example.launcher.shouldAcceptCloudSeq
 import com.example.ui.CardLayoutSolver
 import com.example.ui.DashboardCard
 import com.example.ui.theme.LauncherAccentStyle
@@ -486,14 +490,16 @@ class DashboardUnitTest {
 
     @Test
     fun `expanded accent styles, backgrounds, visualizers, and odometer modes resolve cleanly`() {
-        assertEquals(17, LauncherAccentStyle.entries.size)
-        assertEquals(8, LauncherAccentStyle.entries.count { !it.isNeon })
-        assertEquals(9, LauncherAccentStyle.entries.count { it.isNeon })
+        assertEquals(32, LauncherAccentStyle.entries.size)
+        assertEquals(16, LauncherAccentStyle.entries.count { !it.isNeon })
+        assertEquals(16, LauncherAccentStyle.entries.count { it.isNeon })
         LauncherAccentStyle.entries.forEach { style ->
             assertEquals(style, LauncherAccentStyle.fromKey(style.storageKey))
         }
         assertEquals(LauncherAccentStyle.NEON_PURPLE, LauncherAccentStyle.fromKey("neon_purple"))
         assertEquals(LauncherAccentStyle.NEON_GREEN, LauncherAccentStyle.fromKey("neon_green"))
+        assertEquals(LauncherAccentStyle.NEON_WHITE, LauncherAccentStyle.fromKey(" NEON-WHITE "))
+        assertEquals(LauncherAccentStyle.NORMAL_MINT, LauncherAccentStyle.fromKey("normal mint"))
         assertEquals(LauncherAccentStyle.NORMAL_CRIMSON, LauncherAccentStyle.fromKey("normal_crimson"))
         assertEquals(LauncherAccentStyle.NORMAL_TEAL, LauncherAccentStyle.fromKey(null))
 
@@ -663,5 +669,89 @@ class DashboardUnitTest {
         assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("10.234.31.31", listOf("10.234.31.31")))
         assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("::1", emptyList()))
         assertFalse(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("10.234.31.31", listOf("10.234.31.84")))
+    }
+
+    @Test
+    fun `app update repository normalizes repo slugs and compares versions accurately`() {
+        assertEquals(
+            "alex2xr89/Launchcar",
+            AppUpdateRepository.normalizeRepoSlug("https://github.com/alex2xr89/Launchcar.git/")
+        )
+        assertEquals(
+            "owner/velo-fork",
+            AppUpdateRepository.normalizeRepoSlug("  owner/velo-fork  ")
+        )
+        assertEquals(
+            AppUpdateRepository.DEFAULT_GITHUB_REPO,
+            AppUpdateRepository.normalizeRepoSlug("invalid-slug")
+        )
+
+        val newerByCode = AppUpdateInfo(versionCode = 2, versionName = "1.0", downloadUrl = "https://example.com/app.apk")
+        assertTrue(AppUpdateRepository.isNewerVersion(newerByCode, currentVersionCode = 1, currentVersionName = "1.0"))
+
+        val sameByCode = AppUpdateInfo(versionCode = 1, versionName = "1.0", downloadUrl = "https://example.com/app.apk")
+        assertFalse(AppUpdateRepository.isNewerVersion(sameByCode, currentVersionCode = 1, currentVersionName = "1.0"))
+
+        val newerBySemVer = AppUpdateInfo(versionCode = 1, versionName = "v1.2.0", downloadUrl = "https://example.com/app.apk")
+        assertTrue(AppUpdateRepository.isNewerVersion(newerBySemVer, currentVersionCode = 1, currentVersionName = "1.1.9"))
+
+        val olderByCode = AppUpdateInfo(versionCode = 1, versionName = "9.9.9", downloadUrl = "https://example.com/app.apk")
+        assertFalse(AppUpdateRepository.isNewerVersion(olderByCode, currentVersionCode = 2, currentVersionName = "1.0"))
+    }
+
+    @Test
+    fun `cloud link seq parser accepts millisecond timestamps, string numbers, and transitions`() {
+        val ms1 = 1_765_000_000_100L
+        val ms2 = 1_765_000_000_250L
+
+        assertEquals(ms1, parseCloudSeq(mapOf("seq" to ms1, "key" to "accent_style", "value" to "neon_pink")))
+        assertEquals(ms2, parseCloudSeq(mapOf("seq" to ms2.toString())))
+        assertEquals(ms1, parseCloudSeq(mapOf("timestampMs" to ms1)))
+        assertEquals(-1L, parseCloudSeq(mapOf("seq" to 0L)))
+
+        // Accepts initial millis seq
+        assertTrue(shouldAcceptCloudSeq(seq = ms1, lastSeq = -1L, signature = "a|1", lastSignature = ""))
+        // Accepts increasing millis seq
+        assertTrue(shouldAcceptCloudSeq(seq = ms2, lastSeq = ms1, signature = "a|2", lastSignature = "a|1"))
+        // Rejects duplicate same-ms same-signature
+        assertFalse(shouldAcceptCloudSeq(seq = ms2, lastSeq = ms2, signature = "a|2", lastSignature = "a|2"))
+        // Accepts same-ms distinct update
+        assertTrue(shouldAcceptCloudSeq(seq = ms2, lastSeq = ms2, signature = "a|3", lastSignature = "a|2"))
+        // Rejects stale older millis seq
+        assertFalse(shouldAcceptCloudSeq(seq = ms1, lastSeq = ms2, signature = "a|1", lastSignature = "a|2"))
+        // Accepts transition from small counter to epoch millis and vice versa
+        assertTrue(shouldAcceptCloudSeq(seq = ms1, lastSeq = 5L, signature = "a|1", lastSignature = "a|0"))
+        assertTrue(shouldAcceptCloudSeq(seq = 1L, lastSeq = ms1, signature = "a|2", lastSignature = "a|1"))
+    }
+
+    @Test
+    fun `google sign in error classifier detects head unit auto cancel and config errors`() {
+        val autoCancel = com.example.launcher.classifyCredentialCancellation(
+            rawMessage = "activity is cancelled by the user.",
+            elapsedMs = 450L
+        )
+        assertTrue(autoCancel.suggestBrowserFallback)
+        assertTrue(autoCancel.message.contains("navegador", ignoreCase = true))
+
+        val slowCancelWithActivityMsg = com.example.launcher.classifyCredentialCancellation(
+            rawMessage = "activity is cancelled by the user.",
+            elapsedMs = 5_000L
+        )
+        assertTrue(slowCancelWithActivityMsg.suggestBrowserFallback)
+        assertTrue(slowCancelWithActivityMsg.message.contains("navegador", ignoreCase = true))
+
+        val shaMismatch = com.example.launcher.classifyCredentialCancellation(
+            rawMessage = "28444: developer console is not set up correctly",
+            elapsedMs = 300L
+        )
+        assertTrue(shaMismatch.suggestBrowserFallback)
+        assertTrue(shaMismatch.message.contains("SHA-1", ignoreCase = true))
+
+        val genericFailure = com.example.launcher.classifyCredentialFailure(
+            errorMessage = "No credentials available",
+            fallbackType = "TYPE_NO_CREDENTIAL"
+        )
+        assertTrue(genericFailure.suggestBrowserFallback)
+        assertTrue(genericFailure.message.contains("No credentials available"))
     }
 }

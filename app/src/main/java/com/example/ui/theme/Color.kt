@@ -310,4 +310,234 @@ val NeonGreenPalette = AccentPalette(
     onSecondaryLight = Color(0xFFFFFFFF)
 )
 
+val NormalCoralPalette = AccentPalette(
+    primaryDark = Color(0xFFFF8A65),
+    onPrimaryDark = Color(0xFF2D1008),
+    primaryContainerDark = Color(0xFF471B10),
+    onPrimaryContainerDark = Color(0xFFFFCFC0),
+    secondaryDark = Color(0xFFFFAB91),
+    onSecondaryDark = Color(0xFF2A1109),
+    primaryLight = Color(0xFFC2410C),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFFFE5DB),
+    onPrimaryContainerLight = Color(0xFF431407),
+    secondaryLight = Color(0xFFEA580C),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
 
+val NormalIndigoPalette = AccentPalette(
+    primaryDark = Color(0xFF818CF8),
+    onPrimaryDark = Color(0xFF101344),
+    primaryContainerDark = Color(0xFF1F2468),
+    onPrimaryContainerDark = Color(0xFFC7D2FE),
+    secondaryDark = Color(0xFFA5B4FC),
+    onSecondaryDark = Color(0xFF161A4A),
+    primaryLight = Color(0xFF4338CA),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFE0E7FF),
+    onPrimaryContainerLight = Color(0xFF1E1B4B),
+    secondaryLight = Color(0xFF4F46E5),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NormalRosePalette = AccentPalette(
+    primaryDark = Color(0xFFF472B6),
+    onPrimaryDark = Color(0xFF33061E),
+    primaryContainerDark = Color(0xFF4C1030),
+    onPrimaryContainerDark = Color(0xFFFBCFE8),
+    secondaryDark = Color(0xFFF9A8D4),
+    onSecondaryDark = Color(0xFF30081D),
+    primaryLight = Color(0xFFBE185D),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFFCE7F3),
+    onPrimaryContainerLight = Color(0xFF500724),
+    secondaryLight = Color(0xFFDB2777),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NormalLimePalette = AccentPalette(
+    primaryDark = Color(0xFFA3E635),
+    onPrimaryDark = Color(0xFF152400),
+    primaryContainerDark = Color(0xFF233A00),
+    onPrimaryContainerDark = Color(0xFFD9F99D),
+    secondaryDark = Color(0xFFBEF264),
+    onSecondaryDark = Color(0xFF182900),
+    primaryLight = Color(0xFF4D7C0F),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFECFCCB),
+    onPrimaryContainerLight = Color(0xFF1A2E05),
+    secondaryLight = Color(0xFF65A30D),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NormalCopperPalette = AccentPalette(
+    primaryDark = Color(0xFFD98A54),
+    onPrimaryDark = Color(0xFF261306),
+    primaryContainerDark = Color(0xFF3E210D),
+    onPrimaryContainerDark = Color(0xFFF6CBB0),
+    secondaryDark = Color(0xFFE5A97C),
+    onSecondaryDark = Color(0xFF241205),
+    primaryLight = Color(0xFF9A3412),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFFDE8DA),
+    onPrimaryContainerLight = Color(0xFF3B1506),
+    secondaryLight = Color(0xFFB45309),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NormalSkyPalette = AccentPalette(
+    primaryDark = Color(0xFF7DD3FC),
+    onPrimaryDark = Color(0xFF002133),
+    primaryContainerDark = Color(0xFF0C364D),
+    onPrimaryContainerDark = Color(0xFFBAE6FD),
+    secondaryDark = Color(0xFF38BDF8),
+    onSecondaryDark = Color(0xFF001E2E),
+    primaryLight = Color(0xFF0284C7),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFE0F2FE),
+    onPrimaryContainerLight = Color(0xFF0C4A6E),
+    secondaryLight = Color(0xFF0369A1),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NormalSlatePalette = AccentPalette(
+    primaryDark = Color(0xFFCBD5E1),
+    onPrimaryDark = Color(0xFF151C24),
+    primaryContainerDark = Color(0xFF27323F),
+    onPrimaryContainerDark = Color(0xFFE2E8F0),
+    secondaryDark = Color(0xFF94A3B8),
+    onSecondaryDark = Color(0xFF111820),
+    primaryLight = Color(0xFF475569),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFE2E8F0),
+    onPrimaryContainerLight = Color(0xFF0F172A),
+    secondaryLight = Color(0xFF64748B),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NormalMintPalette = AccentPalette(
+    primaryDark = Color(0xFF5EEAD4),
+    onPrimaryDark = Color(0xFF00241F),
+    primaryContainerDark = Color(0xFF0B3A33),
+    onPrimaryContainerDark = Color(0xFF99F6E4),
+    secondaryDark = Color(0xFF2DD4BF),
+    onSecondaryDark = Color(0xFF001F1C),
+    primaryLight = Color(0xFF0D9488),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFCCFBF1),
+    onPrimaryContainerLight = Color(0xFF115E59),
+    secondaryLight = Color(0xFF0F766E),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonPinkPalette = AccentPalette(
+    primaryDark = Color(0xFFFF2E93),
+    onPrimaryDark = Color(0xFF2B0015),
+    primaryContainerDark = Color(0xFF470024),
+    onPrimaryContainerDark = Color(0xFFFFA6D1),
+    secondaryDark = Color(0xFF00F5FF),
+    onSecondaryDark = Color(0xFF001E20),
+    outlineDarkOverride = Color(0xFF731141),
+    primaryLight = Color(0xFFC20063),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFFCE7F3),
+    onPrimaryContainerLight = Color(0xFF4A0025),
+    secondaryLight = Color(0xFF008B99),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonTealPalette = AccentPalette(
+    primaryDark = Color(0xFF00FFD1),
+    onPrimaryDark = Color(0xFF00211B),
+    primaryContainerDark = Color(0xFF003B30),
+    onPrimaryContainerDark = Color(0xFF99FFED),
+    secondaryDark = Color(0xFF00B8FF),
+    onSecondaryDark = Color(0xFF001D2A),
+    outlineDarkOverride = Color(0xFF0B6656),
+    primaryLight = Color(0xFF008A71),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFCCFBF1),
+    onPrimaryContainerLight = Color(0xFF003329),
+    secondaryLight = Color(0xFF0070A8),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonIcePalette = AccentPalette(
+    primaryDark = Color(0xFF66F0FF),
+    onPrimaryDark = Color(0xFF002026),
+    primaryContainerDark = Color(0xFF003842),
+    onPrimaryContainerDark = Color(0xFFCCF8FF),
+    secondaryDark = Color(0xFF80BFFF),
+    onSecondaryDark = Color(0xFF001B33),
+    outlineDarkOverride = Color(0xFF145E6E),
+    primaryLight = Color(0xFF008899),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFE0F7FA),
+    onPrimaryContainerLight = Color(0xFF00313A),
+    secondaryLight = Color(0xFF0066CC),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonVioletPalette = AccentPalette(
+    primaryDark = Color(0xFFA855FF),
+    onPrimaryDark = Color(0xFF1D003D),
+    primaryContainerDark = Color(0xFF33006B),
+    onPrimaryContainerDark = Color(0xFFDEC2FF),
+    secondaryDark = Color(0xFFFF2EF5),
+    onSecondaryDark = Color(0xFF290027),
+    outlineDarkOverride = Color(0xFF531496),
+    primaryLight = Color(0xFF7C1FD1),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFF3E8FF),
+    onPrimaryContainerLight = Color(0xFF3B0764),
+    secondaryLight = Color(0xFFB500AE),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonCoralPalette = AccentPalette(
+    primaryDark = Color(0xFFFF4D6D),
+    onPrimaryDark = Color(0xFF2C000A),
+    primaryContainerDark = Color(0xFF4A0013),
+    onPrimaryContainerDark = Color(0xFFFFB8C6),
+    secondaryDark = Color(0xFFFFA600),
+    onSecondaryDark = Color(0xFF261700),
+    outlineDarkOverride = Color(0xFF781429),
+    primaryLight = Color(0xFFC9184A),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFFFE5EC),
+    onPrimaryContainerLight = Color(0xFF590D22),
+    secondaryLight = Color(0xFFB36B00),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonAmberPalette = AccentPalette(
+    primaryDark = Color(0xFFFFA600),
+    onPrimaryDark = Color(0xFF291800),
+    primaryContainerDark = Color(0xFF422800),
+    onPrimaryContainerDark = Color(0xFFFFDB99),
+    secondaryDark = Color(0xFFFFEA00),
+    onSecondaryDark = Color(0xFF242000),
+    outlineDarkOverride = Color(0xFF6E4400),
+    primaryLight = Color(0xFFB86E00),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFFEF3C7),
+    onPrimaryContainerLight = Color(0xFF452400),
+    secondaryLight = Color(0xFFA16207),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)
+
+val NeonWhitePalette = AccentPalette(
+    primaryDark = Color(0xFFE6F7FF),
+    onPrimaryDark = Color(0xFF0A1921),
+    primaryContainerDark = Color(0xFF1F3642),
+    onPrimaryContainerDark = Color(0xFFFFFFFF),
+    secondaryDark = Color(0xFF99E6FF),
+    onSecondaryDark = Color(0xFF00212E),
+    outlineDarkOverride = Color(0xFF547382),
+    primaryLight = Color(0xFF334E5E),
+    onPrimaryLight = Color(0xFFFFFFFF),
+    primaryContainerLight = Color(0xFFE2F1F8),
+    onPrimaryContainerLight = Color(0xFF102A38),
+    secondaryLight = Color(0xFF007799),
+    onSecondaryLight = Color(0xFFFFFFFF)
+)

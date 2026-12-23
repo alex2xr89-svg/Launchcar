@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.ui.theme.LauncherAccentStyle
 import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
@@ -102,6 +103,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         bridgeRepository = companionBridgeRepository
     )
     val cloudLinkState: StateFlow<CloudLinkUiState> = cloudLinkController.state
+    private val _appUpdateState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
+    val appUpdateState: StateFlow<AppUpdateCheckState> = _appUpdateState.asStateFlow()
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+    private var appUpdateJob: Job? = null
     private val voiceAssistantRepository = VeloVoiceAssistantRepository()
     private val offlineSpanishPackManager = OfflineSpanishPackManager(appContext)
     private val voiceSpeechManager = VoiceSpeechManager(
@@ -2082,6 +2088,57 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun joinCloudPin(pin: String) {
         cloudLinkController.joinPin(pin)
+    }
+
+    fun checkForAppUpdates(silent: Boolean = false) {
+        if (appUpdateJob?.isActive == true) return
+        val repoSlug = _uiState.value.settings.updateRepoSlug
+        appUpdateJob = viewModelScope.launch {
+            if (!silent) {
+                _appUpdateState.value = AppUpdateCheckState.Checking
+            }
+            val result = AppUpdateRepository.checkForUpdate(
+                repoSlug = repoSlug,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            _appUpdateState.value = result
+            if (result is AppUpdateCheckState.UpdateAvailable) {
+                _showUpdateDialog.value = true
+            }
+        }
+    }
+
+    fun showAvailableUpdateDialog() {
+        if (_appUpdateState.value is AppUpdateCheckState.UpdateAvailable) {
+            _showUpdateDialog.value = true
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun openUpdateDownload(context: Context) {
+        val state = _appUpdateState.value
+        val url = if (state is AppUpdateCheckState.UpdateAvailable) {
+            state.info.downloadUrl
+        } else {
+            AppUpdateRepository.fallbackApkUrl(_uiState.value.settings.updateRepoSlug)
+        }
+        AppUpdateRepository.openExternalUrl(context, url)
+        _showUpdateDialog.value = false
+    }
+
+    fun openReleasesPage(context: Context) {
+        val url = AppUpdateRepository.releasesPageUrl(_uiState.value.settings.updateRepoSlug)
+        AppUpdateRepository.openExternalUrl(context, url)
+    }
+
+    fun setUpdateRepoSlug(slug: String) {
+        viewModelScope.launch {
+            preferences.setUpdateRepoSlug(slug)
+        }
     }
 
     private fun applyIncomingSetting(key: String, value: String) {

@@ -26,6 +26,7 @@ enum class LauncherAccentStyle(
     val previewColor: Color,
     val palette: AccentPalette
 ) {
+    // 16 Normales
     NORMAL_TEAL("normal_teal", false, Color(0xFF2DD4BF), NormalTealPalette),
     NORMAL_BLUE("normal_blue", false, Color(0xFF38BDF8), NormalBluePalette),
     NORMAL_AMBER("normal_amber", false, Color(0xFFF59E0B), NormalAmberPalette),
@@ -34,6 +35,15 @@ enum class LauncherAccentStyle(
     NORMAL_VIOLET("normal_violet", false, Color(0xFFA78BFA), NormalVioletPalette),
     NORMAL_GOLD("normal_gold", false, Color(0xFFFACC15), NormalGoldPalette),
     NORMAL_ICE("normal_ice", false, Color(0xFF67E8F9), NormalIcePalette),
+    NORMAL_CORAL("normal_coral", false, Color(0xFFFF8A65), NormalCoralPalette),
+    NORMAL_INDIGO("normal_indigo", false, Color(0xFF818CF8), NormalIndigoPalette),
+    NORMAL_ROSE("normal_rose", false, Color(0xFFF472B6), NormalRosePalette),
+    NORMAL_LIME("normal_lime", false, Color(0xFFA3E635), NormalLimePalette),
+    NORMAL_COPPER("normal_copper", false, Color(0xFFD98A54), NormalCopperPalette),
+    NORMAL_SKY("normal_sky", false, Color(0xFF7DD3FC), NormalSkyPalette),
+    NORMAL_SLATE("normal_slate", false, Color(0xFFCBD5E1), NormalSlatePalette),
+    NORMAL_MINT("normal_mint", false, Color(0xFF5EEAD4), NormalMintPalette),
+    // 16 Neón
     NEON_CYAN("neon_cyan", true, Color(0xFF00F5FF), NeonCyanPalette),
     NEON_LIME("neon_lime", true, Color(0xFFB8FF00), NeonLimePalette),
     NEON_MAGENTA("neon_magenta", true, Color(0xFFFF2EF5), NeonMagentaPalette),
@@ -42,11 +52,20 @@ enum class LauncherAccentStyle(
     NEON_RED("neon_red", true, Color(0xFFFF1E56), NeonRedPalette),
     NEON_BLUE("neon_blue", true, Color(0xFF00A3FF), NeonBluePalette),
     NEON_GOLD("neon_gold", true, Color(0xFFFFD500), NeonGoldPalette),
-    NEON_GREEN("neon_green", true, Color(0xFF00FF66), NeonGreenPalette);
+    NEON_GREEN("neon_green", true, Color(0xFF00FF66), NeonGreenPalette),
+    NEON_PINK("neon_pink", true, Color(0xFFFF2E93), NeonPinkPalette),
+    NEON_TEAL("neon_teal", true, Color(0xFF00FFD1), NeonTealPalette),
+    NEON_ICE("neon_ice", true, Color(0xFF66F0FF), NeonIcePalette),
+    NEON_VIOLET("neon_violet", true, Color(0xFFA855FF), NeonVioletPalette),
+    NEON_CORAL("neon_coral", true, Color(0xFFFF4D6D), NeonCoralPalette),
+    NEON_AMBER("neon_amber", true, Color(0xFFFFA600), NeonAmberPalette),
+    NEON_WHITE("neon_white", true, Color(0xFFE6F7FF), NeonWhitePalette);
 
     companion object {
-        fun fromKey(key: String?): LauncherAccentStyle =
-            entries.firstOrNull { it.storageKey == key } ?: NORMAL_TEAL
+        fun fromKey(key: String?): LauncherAccentStyle {
+            val normalized = key?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_')
+            return entries.firstOrNull { it.storageKey == normalized } ?: NORMAL_TEAL
+        }
     }
 }
 

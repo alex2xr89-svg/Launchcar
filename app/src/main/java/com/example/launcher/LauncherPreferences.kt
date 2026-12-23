@@ -96,7 +96,8 @@ data class LauncherSettingsState(
     val gpsSourceMode: GpsSourceMode = GpsSourceMode.PHONE_PRIORITY,
     val assistantName: String = WakeWordMatcher.DEFAULT_NAME,
     val assistantWakeWordEnabled: Boolean = false,
-    val assistantOfflineOnly: Boolean = false
+    val assistantOfflineOnly: Boolean = false,
+    val updateRepoSlug: String = AppUpdateRepository.DEFAULT_GITHUB_REPO
 ) {
     fun isCardVisible(card: DashboardCard): Boolean = when (card) {
         DashboardCard.PLAYER -> showPlayerCard
@@ -217,6 +218,7 @@ class LauncherPreferences(private val context: Context) {
         val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
         val ASSISTANT_WAKE_WORD_ENABLED = booleanPreferencesKey("assistant_wake_word_enabled")
         val ASSISTANT_OFFLINE_ONLY = booleanPreferencesKey("assistant_offline_only")
+        val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
     }
 
     val settingsFlow: Flow<LauncherSettingsState> = context.veloDataStore.data.map { prefs ->
@@ -483,7 +485,8 @@ class LauncherPreferences(private val context: Context) {
             gpsSourceMode = GpsSourceMode.fromKey(prefs[Keys.GPS_SOURCE_MODE]),
             assistantName = WakeWordMatcher.sanitizeName(prefs[Keys.ASSISTANT_NAME].orEmpty()),
             assistantWakeWordEnabled = prefs[Keys.ASSISTANT_WAKE_WORD_ENABLED] ?: false,
-            assistantOfflineOnly = prefs[Keys.ASSISTANT_OFFLINE_ONLY] ?: false
+            assistantOfflineOnly = prefs[Keys.ASSISTANT_OFFLINE_ONLY] ?: false,
+            updateRepoSlug = AppUpdateRepository.normalizeRepoSlug(prefs[Keys.UPDATE_REPO_SLUG])
         )
     }
 
@@ -923,5 +926,10 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setAssistantOfflineOnly(enabled: Boolean) {
         context.veloDataStore.edit { it[Keys.ASSISTANT_OFFLINE_ONLY] = enabled }
+    }
+
+    suspend fun setUpdateRepoSlug(slug: String) {
+        val normalized = AppUpdateRepository.normalizeRepoSlug(slug)
+        context.veloDataStore.edit { it[Keys.UPDATE_REPO_SLUG] = normalized }
     }
 }

@@ -24,9 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -87,6 +90,7 @@ fun CloudLinkPanel(
 
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var suggestBrowserFallback by remember { mutableStateOf(false) }
     var pinInputDraft by remember(cloudLink.pin) { mutableStateOf(cloudLink.pin) }
 
     val googleSignInLauncher = rememberLauncherForActivityResult(
@@ -95,11 +99,16 @@ fun CloudLinkPanel(
         isSigningIn = false
         if (result.resultCode == Activity.RESULT_OK) {
             authError = null
+            suggestBrowserFallback = false
             onGoogleAuthSuccess()
         } else {
             val message = result.data?.getStringExtra(GoogleSignInActivity.EXTRA_AUTH_ERROR)
                 ?.takeIf { it.isNotBlank() }
                 ?: "Inicio de sesión cancelado o sin respuesta de Google."
+            suggestBrowserFallback = result.data?.getBooleanExtra(
+                GoogleSignInActivity.EXTRA_SUGGEST_BROWSER_FALLBACK,
+                true
+            ) ?: true
             authError = message
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
@@ -183,20 +192,33 @@ fun CloudLinkPanel(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    val primaryContentColor = MaterialTheme.colorScheme.onPrimary
                     Button(
                         onClick = {
                             authError = null
                             isSigningIn = true
                             try {
-                                googleSignInLauncher.launch(GoogleSignInActivity.createIntent(context))
+                                googleSignInLauncher.launch(
+                                    GoogleSignInActivity.createIntent(
+                                        context,
+                                        method = GoogleSignInActivity.METHOD_CREDENTIAL_MANAGER
+                                    )
+                                )
                             } catch (e: Exception) {
                                 isSigningIn = false
+                                suggestBrowserFallback = true
                                 val msg = "No se pudo abrir Google Sign-In: ${e.message ?: e.javaClass.simpleName}"
                                 authError = msg
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
                         },
                         enabled = !isSigningIn,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = primaryContentColor,
+                            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                            disabledContentColor = primaryContentColor.copy(alpha = 0.8f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -206,11 +228,81 @@ fun CloudLinkPanel(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = primaryContentColor
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = primaryContentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        Text(text = stringResource(R.string.cloud_link_sign_in_google))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.cloud_link_sign_in_google),
+                            color = primaryContentColor,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            authError = null
+                            isSigningIn = true
+                            try {
+                                googleSignInLauncher.launch(
+                                    GoogleSignInActivity.createIntent(
+                                        context,
+                                        method = GoogleSignInActivity.METHOD_BROWSER_OAUTH
+                                    )
+                                )
+                            } catch (e: Exception) {
+                                isSigningIn = false
+                                val msg = "No se pudo abrir el navegador: ${e.message ?: e.javaClass.simpleName}"
+                                authError = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        enabled = !isSigningIn,
+                        border = BorderStroke(
+                            width = if (suggestBrowserFallback) 1.5.dp else 1.dp,
+                            color = if (suggestBrowserFallback) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("cloud_link_browser_sign_in_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInBrowser,
+                            contentDescription = null,
+                            tint = if (suggestBrowserFallback) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.cloud_link_sign_in_browser),
+                            color = if (suggestBrowserFallback) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (suggestBrowserFallback) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     val visibleError = authError?.takeIf { it.isNotBlank() }
                         ?: cloudLink.errorMessage?.takeIf { it.isNotBlank() }

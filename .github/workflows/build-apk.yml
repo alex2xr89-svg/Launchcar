@@ -3,9 +3,13 @@ name: Compilar APK de Velo
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -47,9 +51,46 @@ jobs:
       - name: Compilar APK (Debug)
         run: ./gradlew :app:assembleDebug
 
-      - name: Subir APK generado
+      - name: Preparar Velo-debug.apk y version.json
+        id: meta
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Velo-debug.apk
+          VERSION_CODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+')
+          VERSION_NAME=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          cat <<EOF > version.json
+          {
+            "versionCode": ${VERSION_CODE:-1},
+            "versionName": "${VERSION_NAME:-1.0}",
+            "apkUrl": "https://github.com/${REPO}/releases/latest/download/Velo-debug.apk",
+            "notes": "Actualización compilada automáticamente desde GitHub Actions (${GITHUB_SHA::7}).",
+            "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+          echo "version_name=${VERSION_NAME:-1.0}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE:-1}" >> "$GITHUB_OUTPUT"
+          cat version.json
+
+      - name: Subir Velo-debug.apk y version.json como artefacto
         uses: actions/upload-artifact@v4
         with:
           name: Velo-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            Velo-debug.apk
+            version.json
           if-no-files-found: error
+
+      - name: Publicar en GitHub Releases (etiquetas v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Velo-debug.apk version.json --clobber
+          else
+            gh release create "$TAG" Velo-debug.apk version.json \
+              --title "Velo ${TAG} (build ${{ steps.meta.outputs.version_code }})" \
+              --notes "Versión ${TAG} generada automáticamente con Velo-debug.apk y version.json."
+          fi

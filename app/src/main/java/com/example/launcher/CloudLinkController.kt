@@ -37,7 +37,9 @@ class CloudLinkController(
     private var activeListeningKey: String = ""
 
     private var lastCommandSeq: Long = -1L
+    private var lastCommandSignature: String = ""
     private var lastSettingSeq: Long = -1L
+    private var lastSettingSignature: String = ""
     private var lastChatId: String = ""
     private var lastRouteTs: Long = -1L
     private var lastMediaTs: Long = -1L
@@ -475,11 +477,13 @@ class CloudLinkController(
                 }
             }
             session.setting?.let { s ->
-                val seq = (s["seq"] as? Number)?.toLong() ?: -1L
+                val seq = parseCloudSeq(s)
                 val key = s["key"] as? String ?: ""
                 val value = s["value"] as? String ?: ""
-                if (seq > lastSettingSeq && key.isNotBlank()) {
+                val signature = "$key|$value"
+                if (key.isNotBlank() && shouldAcceptCloudSeq(seq, lastSettingSeq, signature, lastSettingSignature)) {
                     lastSettingSeq = seq
+                    lastSettingSignature = signature
                     bridgeRepository.ingestCloudPacket(VeloLinkPacket.SettingUpdate(key = key, value = value))
                 }
             }
@@ -509,11 +513,13 @@ class CloudLinkController(
             }
         } else if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
             session.command?.let { cmd ->
-                val seq = (cmd["seq"] as? Number)?.toLong() ?: -1L
+                val seq = parseCloudSeq(cmd)
                 val action = cmd["action"] as? String ?: ""
                 val valueMs = (cmd["valueMs"] as? Number)?.toLong() ?: 0L
-                if (seq > lastCommandSeq && action.isNotBlank()) {
+                val signature = "$action|$valueMs"
+                if (action.isNotBlank() && shouldAcceptCloudSeq(seq, lastCommandSeq, signature, lastCommandSignature)) {
                     lastCommandSeq = seq
+                    lastCommandSignature = signature
                     bridgeRepository.ingestCloudPacket(
                         VeloLinkPacket.RemoteCommand(action = action, valueMs = valueMs)
                     )
@@ -531,7 +537,9 @@ class CloudLinkController(
 
     private fun resetRelayWatermarks() {
         lastCommandSeq = -1L
+        lastCommandSignature = ""
         lastSettingSeq = -1L
+        lastSettingSignature = ""
         lastChatId = ""
         lastRouteTs = -1L
         lastMediaTs = -1L
@@ -566,4 +574,35 @@ class CloudLinkController(
     private companion object {
         const val TAG = "CloudLinkController"
     }
+}
+
+internal const val MILLIS_EPOCH_SEQ_THRESHOLD = 1_000_000_000_000L
+
+internal fun parseCloudSeq(map: Map<String, Any>): Long {
+    fun coerceSeq(raw: Any?): Long? = when (raw) {
+        is Number -> raw.toLong()
+        is String -> raw.trim().toLongOrNull()
+        is com.google.firebase.Timestamp -> raw.toDate().time
+        else -> null
+    }
+    return coerceSeq(map["seq"])?.takeIf { it > 0L }
+        ?: coerceSeq(map["timestampMs"])?.takeIf { it > 0L }
+        ?: -1L
+}
+
+internal fun shouldAcceptCloudSeq(
+    seq: Long,
+    lastSeq: Long,
+    signature: String,
+    lastSignature: String
+): Boolean {
+    if (seq <= 0L) return false
+    if (lastSeq < 0L) return true
+    if (seq > lastSeq) return true
+    // Handle switching between monotonic counter (< 1e12) and epoch millis (>= 1e12)
+    val seqIsMillis = seq >= MILLIS_EPOCH_SEQ_THRESHOLD
+    val lastIsMillis = lastSeq >= MILLIS_EPOCH_SEQ_THRESHOLD
+    if (seqIsMillis != lastIsMillis) return true
+    // Accept two distinct updates arriving within the exact same millisecond
+    return seq == lastSeq && signature.isNotBlank() && signature != lastSignature
 }

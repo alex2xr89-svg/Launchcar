@@ -102,7 +102,8 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="standard"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:screenOrientation="behind"
+            android:theme="@style/Theme.VeloLauncher.Auth" />
 
         <receiver
             android:name=".launcher.BootReceiver"
