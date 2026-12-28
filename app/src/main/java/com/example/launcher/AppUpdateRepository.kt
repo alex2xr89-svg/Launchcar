@@ -6,8 +6,11 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 data class AppUpdateInfo(
     val versionCode: Int,
@@ -131,6 +134,18 @@ object AppUpdateRepository {
                     currentVersionCode = currentVersionCode
                 )
             }
+        } catch (_: UnknownHostException) {
+            AppUpdateCheckState.Error(
+                "Sin conexión a internet o sin DNS para alcanzar GitHub. Conecta el dispositivo a Wi-Fi o datos compartidos e intenta de nuevo."
+            )
+        } catch (_: SocketTimeoutException) {
+            AppUpdateCheckState.Error(
+                "Tiempo de espera agotado al conectar con GitHub. Revisa la señal de internet e intenta de nuevo."
+            )
+        } catch (_: ConnectException) {
+            AppUpdateCheckState.Error(
+                "No se pudo conectar con GitHub. Verifica tu conexión a internet."
+            )
         } catch (e: Exception) {
             AppUpdateCheckState.Error(
                 e.localizedMessage?.takeIf { it.isNotBlank() }

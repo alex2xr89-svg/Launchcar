@@ -720,14 +720,6 @@ fun HomeScreen(
         val offsetXPx = (maxFreeXPx * activePosXFrac).roundToInt()
         val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
 
-        val activeBorderColor = when {
-            isPlayerMoving && isMovingDropBlocked -> MaterialTheme.colorScheme.error
-            isPlayerMoving -> MaterialTheme.colorScheme.secondary
-            isPlayerResizing -> MaterialTheme.colorScheme.primary
-            uiState.settings.accentStyle.isNeon -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-            else -> MaterialTheme.colorScheme.outline
-        }
-
         val playerZ = zIndexFor(DashboardCard.PLAYER)
         val mapsZ = zIndexFor(DashboardCard.MAPS)
         val androidAutoZ = zIndexFor(DashboardCard.ANDROID_AUTO)
@@ -742,15 +734,24 @@ fun HomeScreen(
         }
 
         if (visibleCards.isEmpty()) {
+            val emptyShape = RoundedCornerShape(24.dp)
             Surface(
-                color = effectiveCardSurfaceColor(
-                    baseColor = MaterialTheme.colorScheme.surface,
+                color = Color.Transparent,
+                shape = emptyShape,
+                border = veloGlassBorderStroke(
+                    isNeonAccent = uiState.settings.accentStyle.isNeon,
                     cardOpacity = cardOpacity
                 ),
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .veloGlassBackdrop(
+                        baseColor = MaterialTheme.colorScheme.surface,
+                        cardOpacity = cardOpacity,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        shape = emptyShape,
+                        isNeonAccent = uiState.settings.accentStyle.isNeon,
+                        cornerRadiusDp = 24.dp
+                    )
                     .testTag("empty_dashboard_card")
             ) {
                 Column(
@@ -998,21 +999,30 @@ fun HomeScreen(
 
         if (uiState.settings.showPlayerCard) {
         val isPlayerOptionsOpen = activeOptionsCard == DashboardCard.PLAYER
+        val playerShape = RoundedCornerShape(22.dp)
         Surface(
-            color = effectiveCardSurfaceColor(
-                baseColor = MaterialTheme.colorScheme.surface,
-                cardOpacity = cardOpacity,
-                isMaximized = isPlayerMaximized
-            ),
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(
-                width = if (isPlayerMoving || isPlayerResizing) 2.dp else if (uiState.settings.accentStyle.isNeon) 1.5.dp else 1.dp,
-                color = activeBorderColor
+            color = Color.Transparent,
+            shape = playerShape,
+            border = veloGlassBorderStroke(
+                isNeonAccent = uiState.settings.accentStyle.isNeon,
+                isMoving = isPlayerMoving,
+                isResizing = isPlayerResizing,
+                isDropBlocked = movingCard == DashboardCard.PLAYER && isMovingDropBlocked,
+                cardOpacity = cardOpacity
             ),
             modifier = Modifier
                 .zIndex(playerZ)
                 .offset { IntOffset(offsetXPx, offsetYPx) }
                 .size(width = cardWidth, height = cardHeight)
+                .veloGlassBackdrop(
+                    baseColor = MaterialTheme.colorScheme.surface,
+                    cardOpacity = cardOpacity,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    shape = playerShape,
+                    isMaximized = isPlayerMaximized,
+                    isNeonAccent = uiState.settings.accentStyle.isNeon,
+                    cornerRadiusDp = 22.dp
+                )
                 .pointerInput(isPlayerMaximized) {
                     detectTapGestures(
                         onTap = {

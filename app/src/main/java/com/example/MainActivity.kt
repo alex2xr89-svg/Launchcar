@@ -593,10 +593,10 @@ private fun VeloLauncherRoot(
                     onSendPhotosToCar = viewModel::sendAllPhotosToCar,
                     onClearAllPhotos = { viewModel.clearAllPhotos() },
                     appUpdateState = appUpdateState,
-                    onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                    onCheckForUpdates = { repo -> viewModel.checkForAppUpdates(silent = false, repoSlugOverride = repo) },
                     onShowUpdateDialog = viewModel::showAvailableUpdateDialog,
                     onOpenUpdateDownload = viewModel::openUpdateDownload,
-                    onOpenReleasesPage = viewModel::openReleasesPage,
+                    onOpenReleasesPage = { ctx, repo -> viewModel.openReleasesPage(ctx, repoSlugOverride = repo) },
                     onSetUpdateRepoSlug = viewModel::setUpdateRepoSlug
                 )
             }

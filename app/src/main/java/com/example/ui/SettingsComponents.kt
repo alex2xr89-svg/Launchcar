@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -193,17 +194,27 @@ private fun SettingsHubCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hubShape = MaterialTheme.shapes.medium
+    val hubOpacity = 0.62f
     Surface(
         onClick = onClick,
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (highlightBadge) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        color = Color.Transparent,
+        shape = hubShape,
+        border = veloGlassBorderStroke(
+            isNeonAccent = highlightBadge,
+            cardOpacity = hubOpacity
         ),
         modifier = modifier
             .heightIn(min = 76.dp)
             .minimumInteractiveComponentSize()
+            .veloGlassBackdrop(
+                baseColor = MaterialTheme.colorScheme.surface,
+                cardOpacity = hubOpacity,
+                accentColor = MaterialTheme.colorScheme.primary,
+                shape = hubShape,
+                isNeonAccent = highlightBadge,
+                cornerRadiusDp = 16.dp
+            )
             .testTag("settings_menu_card_${item.key}")
     ) {
         Row(
@@ -282,10 +293,10 @@ internal fun UpdatesSubScreenContent(
     context: Context,
     configuredRepoSlug: String,
     appUpdateState: AppUpdateCheckState,
-    onCheckForUpdates: () -> Unit,
+    onCheckForUpdates: (String?) -> Unit,
     onShowUpdateDialog: () -> Unit,
     onOpenUpdateDownload: (Context) -> Unit,
-    onOpenReleasesPage: (Context) -> Unit,
+    onOpenReleasesPage: (Context, String?) -> Unit,
     onSetUpdateRepoSlug: (String) -> Unit
 ) {
     var repoDraft by remember(configuredRepoSlug) { mutableStateOf(configuredRepoSlug) }
@@ -387,7 +398,11 @@ internal fun UpdatesSubScreenContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
-                            onClick = onCheckForUpdates,
+                            onClick = {
+                                val normalized = AppUpdateRepository.normalizeRepoSlug(repoDraft)
+                                repoDraft = normalized
+                                onCheckForUpdates(normalized)
+                            },
                             enabled = appUpdateState !is AppUpdateCheckState.Checking,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -411,7 +426,11 @@ internal fun UpdatesSubScreenContent(
                         }
 
                         OutlinedButton(
-                            onClick = { onOpenReleasesPage(context) },
+                            onClick = {
+                                val normalized = AppUpdateRepository.normalizeRepoSlug(repoDraft)
+                                repoDraft = normalized
+                                onOpenReleasesPage(context, normalized)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_update_open_releases_button")

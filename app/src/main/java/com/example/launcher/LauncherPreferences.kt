@@ -116,7 +116,7 @@ data class LauncherSettingsState(
     companion object {
         const val MIN_CARD_OPACITY = 0.0f
         const val MAX_CARD_OPACITY = 1.0f
-        const val DEFAULT_CARD_OPACITY = 1.0f
+        const val DEFAULT_CARD_OPACITY = 0.58f
 
         fun clampCardOpacity(opacity: Float): Float =
             opacity.coerceIn(MIN_CARD_OPACITY, MAX_CARD_OPACITY)

@@ -190,10 +190,10 @@ fun SettingsScreen(
     onSendPhotosToCar: () -> Unit = {},
     onClearAllPhotos: () -> Unit = {},
     appUpdateState: AppUpdateCheckState = AppUpdateCheckState.Idle,
-    onCheckForUpdates: () -> Unit = {},
+    onCheckForUpdates: (String?) -> Unit = {},
     onShowUpdateDialog: () -> Unit = {},
     onOpenUpdateDownload: (Context) -> Unit = {},
-    onOpenReleasesPage: (Context) -> Unit = {},
+    onOpenReleasesPage: (Context, String?) -> Unit = { _, _ -> },
     onSetUpdateRepoSlug: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -2615,14 +2615,20 @@ private fun CardTransparencySelectorRow(
                 }
                 .padding(12.dp)
         ) {
+            val previewShape = RoundedCornerShape(14.dp)
             Surface(
-                color = effectiveCardSurfaceColor(
-                    baseColor = MaterialTheme.colorScheme.surface,
-                    cardOpacity = currentOpacity
-                ),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
+                color = Color.Transparent,
+                shape = previewShape,
+                border = veloGlassBorderStroke(cardOpacity = currentOpacity),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .veloGlassBackdrop(
+                        baseColor = MaterialTheme.colorScheme.surface,
+                        cardOpacity = currentOpacity,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        shape = previewShape,
+                        cornerRadiusDp = 14.dp
+                    )
             ) {
                 Row(
                     modifier = Modifier

@@ -2090,10 +2090,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         cloudLinkController.joinPin(pin)
     }
 
-    fun checkForAppUpdates(silent: Boolean = false) {
+    fun checkForAppUpdates(silent: Boolean = false, repoSlugOverride: String? = null) {
         if (appUpdateJob?.isActive == true) return
-        val repoSlug = _uiState.value.settings.updateRepoSlug
+        val rawRepo = repoSlugOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.settings.updateRepoSlug
+        val repoSlug = AppUpdateRepository.normalizeRepoSlug(rawRepo)
         appUpdateJob = viewModelScope.launch {
+            if (repoSlug != _uiState.value.settings.updateRepoSlug) {
+                preferences.setUpdateRepoSlug(repoSlug)
+            }
             if (!silent) {
                 _appUpdateState.value = AppUpdateCheckState.Checking
             }
@@ -2130,8 +2134,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showUpdateDialog.value = false
     }
 
-    fun openReleasesPage(context: Context) {
-        val url = AppUpdateRepository.releasesPageUrl(_uiState.value.settings.updateRepoSlug)
+    fun openReleasesPage(context: Context, repoSlugOverride: String? = null) {
+        val rawRepo = repoSlugOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.settings.updateRepoSlug
+        val repoSlug = AppUpdateRepository.normalizeRepoSlug(rawRepo)
+        if (repoSlug != _uiState.value.settings.updateRepoSlug) {
+            viewModelScope.launch {
+                preferences.setUpdateRepoSlug(repoSlug)
+            }
+        }
+        val url = AppUpdateRepository.releasesPageUrl(repoSlug)
         AppUpdateRepository.openExternalUrl(context, url)
     }
 

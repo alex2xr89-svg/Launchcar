@@ -173,14 +173,6 @@ fun OdometerCard(
     val offsetXPx = (maxFreeXPx * activePosXFrac).roundToInt()
     val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
 
-    val activeBorderColor = when {
-        isMoving && isDropBlocked -> MaterialTheme.colorScheme.error
-        isMoving -> MaterialTheme.colorScheme.secondary
-        isResizing -> MaterialTheme.colorScheme.primary
-        isNeonAccent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-        else -> MaterialTheme.colorScheme.outline
-    }
-
     val animatedSpeedKmh by animateFloatAsState(
         targetValue = odometerState.speedKmh.coerceIn(0f, DIAL_MAX_KMH),
         animationSpec = spring(
@@ -191,19 +183,8 @@ fun OdometerCard(
     )
 
     val customBgColor = odometerBackgroundBaseColor(backgroundStyle)
-    val cardSurfaceColor = if (customBgColor == null) {
-        effectiveCardSurfaceColor(
-            baseColor = MaterialTheme.colorScheme.surface,
-            cardOpacity = cardOpacity,
-            isMaximized = isMaximized
-        )
-    } else {
-        effectiveCardSurfaceColor(
-            baseColor = customBgColor,
-            cardOpacity = cardOpacity.coerceAtLeast(0.84f),
-            isMaximized = isMaximized
-        )
-    }
+    val odoBaseColor = customBgColor ?: MaterialTheme.colorScheme.surface
+    val odoEffectiveOpacity = if (customBgColor == null) cardOpacity else cardOpacity.coerceAtLeast(0.84f)
 
     val isLightCard = when (backgroundStyle) {
         OdometerBackgroundStyle.WHITE -> true
@@ -231,16 +212,31 @@ fun OdometerCard(
         MaterialTheme.colorScheme.primary
     }
 
+    val cardShape = RoundedCornerShape(22.dp)
     Surface(
-        color = cardSurfaceColor,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(
-            width = if (isMoving || isResizing) 2.dp else if (isNeonAccent) 1.5.dp else 1.dp,
-            color = activeBorderColor
+        color = Color.Transparent,
+        shape = cardShape,
+        border = veloGlassBorderStroke(
+            accentColor = cardAccentColor,
+            isLightSurface = isLightCard,
+            isNeonAccent = isNeonAccent,
+            isMoving = isMoving,
+            isResizing = isResizing,
+            isDropBlocked = isDropBlocked,
+            cardOpacity = odoEffectiveOpacity
         ),
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
+            .veloGlassBackdrop(
+                baseColor = odoBaseColor,
+                cardOpacity = odoEffectiveOpacity,
+                accentColor = cardAccentColor,
+                shape = cardShape,
+                isMaximized = isMaximized,
+                isNeonAccent = isNeonAccent,
+                cornerRadiusDp = 22.dp
+            )
             .pointerInput(isMaximized, odometerState.hasLocationPermission) {
                 detectTapGestures(
                     onTap = {

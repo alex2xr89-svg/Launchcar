@@ -165,31 +165,32 @@ fun AndroidAutoCard(
     val offsetXPx = (maxFreeXPx * activePosXFrac).roundToInt()
     val offsetYPx = (maxFreeYPx * activePosYFrac).roundToInt()
 
-    val activeBorderColor = when {
-        isMoving && isDropBlocked -> MaterialTheme.colorScheme.error
-        isMoving -> MaterialTheme.colorScheme.secondary
-        isResizing -> MaterialTheme.colorScheme.primary
-        isNeonAccent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-        else -> MaterialTheme.colorScheme.outline
-    }
-
     val activeReceiver = androidAutoState.activeReceiver
     val isSplitMode = androidAutoState.launchMode == AndroidAutoLaunchMode.SPLIT_SCREEN
+    val cardShape = RoundedCornerShape(22.dp)
 
     Surface(
-        color = effectiveCardSurfaceColor(
-            baseColor = MaterialTheme.colorScheme.surface,
-            cardOpacity = cardOpacity,
-            isMaximized = isMaximized
-        ),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(
-            width = if (isMoving || isResizing) 2.dp else if (isNeonAccent) 1.5.dp else 1.dp,
-            color = activeBorderColor
+        color = Color.Transparent,
+        shape = cardShape,
+        border = veloGlassBorderStroke(
+            isNeonAccent = isNeonAccent,
+            isMoving = isMoving,
+            isResizing = isResizing,
+            isDropBlocked = isDropBlocked,
+            cardOpacity = cardOpacity
         ),
         modifier = modifier
             .offset { IntOffset(offsetXPx, offsetYPx) }
             .size(width = cardWidth, height = cardHeight)
+            .veloGlassBackdrop(
+                baseColor = MaterialTheme.colorScheme.surface,
+                cardOpacity = cardOpacity,
+                accentColor = MaterialTheme.colorScheme.primary,
+                shape = cardShape,
+                isMaximized = isMaximized,
+                isNeonAccent = isNeonAccent,
+                cornerRadiusDp = 22.dp
+            )
             .cardLongPressOptionsAndDrag(
                 onLongPressOptions = {
                     currentOnBringToFront()
