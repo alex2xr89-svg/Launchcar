@@ -477,5 +477,5 @@
     <string name="update_repo_label">Repositorio GitHub (usuario/repo)</string>
     <string name="update_repo_hint">ej. alex2xr89/Launchcar</string>
     <string name="update_open_releases_button">Ver en GitHub Releases</string>
-    <string name="update_compliance_note">Abre la descarga del APK en el navegador del sistema.</string>
+    <string name="update_compliance_note">Abre la descarga directa de Velo-debug.apk en el navegador; al terminar, tócalo para actualizar.</string>
 </resources>

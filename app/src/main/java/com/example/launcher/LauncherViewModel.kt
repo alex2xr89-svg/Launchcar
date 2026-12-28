@@ -2123,12 +2123,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showUpdateDialog.value = false
     }
 
-    fun openUpdateDownload(context: Context) {
+    fun openUpdateDownload(context: Context, repoSlugOverride: String? = null) {
+        val rawRepo = repoSlugOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.settings.updateRepoSlug
+        val repoSlug = AppUpdateRepository.normalizeRepoSlug(rawRepo)
+        if (repoSlug != _uiState.value.settings.updateRepoSlug) {
+            viewModelScope.launch {
+                preferences.setUpdateRepoSlug(repoSlug)
+            }
+        }
         val state = _appUpdateState.value
-        val url = if (state is AppUpdateCheckState.UpdateAvailable) {
+        val url = if (state is AppUpdateCheckState.UpdateAvailable && repoSlugOverride == null) {
+            state.info.downloadUrl
+        } else if (state is AppUpdateCheckState.UpdateAvailable && repoSlug == _uiState.value.settings.updateRepoSlug) {
             state.info.downloadUrl
         } else {
-            AppUpdateRepository.fallbackApkUrl(_uiState.value.settings.updateRepoSlug)
+            AppUpdateRepository.fallbackApkUrl(repoSlug)
         }
         AppUpdateRepository.openExternalUrl(context, url)
         _showUpdateDialog.value = false

@@ -295,7 +295,7 @@ internal fun UpdatesSubScreenContent(
     appUpdateState: AppUpdateCheckState,
     onCheckForUpdates: (String?) -> Unit,
     onShowUpdateDialog: () -> Unit,
-    onOpenUpdateDownload: (Context) -> Unit,
+    onOpenUpdateDownload: (Context, String?) -> Unit,
     onOpenReleasesPage: (Context, String?) -> Unit,
     onSetUpdateRepoSlug: (String) -> Unit
 ) {
@@ -392,10 +392,10 @@ internal fun UpdatesSubScreenContent(
                         }
                     }
 
-                    Row(
+                    SimpleFlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalSpacing = 10.dp,
+                        verticalSpacing = 10.dp
                     ) {
                         Button(
                             onClick = {
@@ -423,6 +423,27 @@ internal fun UpdatesSubScreenContent(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(text = stringResource(R.string.update_check_button))
+                        }
+
+                        if (appUpdateState !is AppUpdateCheckState.UpdateAvailable) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val normalized = AppUpdateRepository.normalizeRepoSlug(repoDraft)
+                                    repoDraft = normalized
+                                    onOpenUpdateDownload(context, normalized)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_update_download_latest_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = stringResource(R.string.update_dialog_download))
+                            }
                         }
 
                         OutlinedButton(
@@ -509,7 +530,11 @@ internal fun UpdatesSubScreenContent(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
-                                            onClick = { onOpenUpdateDownload(context) },
+                                            onClick = {
+                                                val normalized = AppUpdateRepository.normalizeRepoSlug(repoDraft)
+                                                repoDraft = normalized
+                                                onOpenUpdateDownload(context, normalized)
+                                            },
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
                                                 .testTag("settings_update_download_button")

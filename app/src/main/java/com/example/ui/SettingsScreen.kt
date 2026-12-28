@@ -192,7 +192,7 @@ fun SettingsScreen(
     appUpdateState: AppUpdateCheckState = AppUpdateCheckState.Idle,
     onCheckForUpdates: (String?) -> Unit = {},
     onShowUpdateDialog: () -> Unit = {},
-    onOpenUpdateDownload: (Context) -> Unit = {},
+    onOpenUpdateDownload: (Context, String?) -> Unit = { _, _ -> },
     onOpenReleasesPage: (Context, String?) -> Unit = { _, _ -> },
     onSetUpdateRepoSlug: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -2724,7 +2724,7 @@ private fun CardTransparencySelectorRow(
 }
 
 @Composable
-private fun SimpleFlowRow(
+internal fun SimpleFlowRow(
     modifier: Modifier = Modifier,
     horizontalSpacing: Dp = 8.dp,
     verticalSpacing: Dp = 8.dp,

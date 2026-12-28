@@ -595,7 +595,7 @@ private fun VeloLauncherRoot(
                     appUpdateState = appUpdateState,
                     onCheckForUpdates = { repo -> viewModel.checkForAppUpdates(silent = false, repoSlugOverride = repo) },
                     onShowUpdateDialog = viewModel::showAvailableUpdateDialog,
-                    onOpenUpdateDownload = viewModel::openUpdateDownload,
+                    onOpenUpdateDownload = { ctx, repo -> viewModel.openUpdateDownload(ctx, repoSlugOverride = repo) },
                     onOpenReleasesPage = { ctx, repo -> viewModel.openReleasesPage(ctx, repoSlugOverride = repo) },
                     onSetUpdateRepoSlug = viewModel::setUpdateRepoSlug
                 )
