@@ -478,4 +478,25 @@
     <string name="update_repo_hint">ej. alex2xr89/Launchcar</string>
     <string name="update_open_releases_button">Ver en GitHub Releases</string>
     <string name="update_compliance_note">Abre la descarga directa de Velo-debug.apk en el navegador; al terminar, tócalo para actualizar.</string>
+    <string name="settings_section_profiles">Usuarios</string>
+    <string name="settings_card_profiles_sub">Perfiles por conductor, fotos y ajustes</string>
+    <string name="profiles_intro_title">Perfiles del autoestéreo</string>
+    <string name="profiles_intro_body">Cada usuario guarda automáticamente la ubicación y tamaño de sus tarjetas, colores, transparencia, fondo, ecualizador, fotos y todo lo enviado desde Velo Link.</string>
+    <string name="profiles_new_button">Nuevo usuario</string>
+    <string name="profiles_active_badge">Activo</string>
+    <string name="profiles_summary_line">%1$d tarjetas · %2$d fotos · %3$d%% transp. · %4$s</string>
+    <string name="profiles_create_dialog_title">Crear usuario</string>
+    <string name="profiles_edit_dialog_title">Editar usuario</string>
+    <string name="profiles_create_confirm">Crear</string>
+    <string name="profiles_cancel">Cancelar</string>
+    <string name="profiles_name_label">Nombre del usuario</string>
+    <string name="profiles_color_label">Color del perfil</string>
+    <string name="profiles_color_option_desc">Color de perfil %1$d</string>
+    <string name="profiles_copy_current_label">Copiar diseño y ajustes actuales</string>
+    <string name="profiles_copy_current_sub">Si lo desactivas, empieza con valores limpios.</string>
+    <string name="profiles_delete_dialog_title">Eliminar usuario</string>
+    <string name="profiles_delete_dialog_body">¿Eliminar el perfil «%1$s»? Sus configuraciones y fotos exclusivas se borrarán del estéreo.</string>
+    <string name="profiles_delete_confirm">Eliminar</string>
+    <string name="profiles_edit_desc">Editar %1$s</string>
+    <string name="profiles_delete_desc">Eliminar %1$s</string>
 </resources>

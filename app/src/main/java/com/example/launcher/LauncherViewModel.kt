@@ -94,8 +94,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val mapTileRepository = MapTileRepository()
     private val equalizerRepository = CarEqualizerRepository()
     private val photoRepository = PhotoRepository(appContext)
+    private val driverProfileRepository = DriverProfileRepository(appContext)
     private val companionBridgeRepository = CompanionBridgeRepository(appContext)
     private val preferences = LauncherPreferences(appContext)
+    private val _driverProfilesState = MutableStateFlow(DriverProfilesState())
+    val driverProfilesState: StateFlow<DriverProfilesState> = _driverProfilesState.asStateFlow()
+    @Volatile
+    private var profilesInitialized = false
+    @Volatile
+    private var isSwitchingProfile = false
+    private var profileSaveJob: Job? = null
     private val cloudLinkController = CloudLinkController(
         context = appContext,
         scope = viewModelScope,
@@ -270,6 +278,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 bandLevelsMb = restoredBands,
                 bassBoostPercent = snapshot.eqBassBoostPercent
             )
+            val loadedProfiles = driverProfileRepository.loadOrCreate(snapshot)
+            _driverProfilesState.value = loadedProfiles
+            profilesInitialized = true
+        }
+
+        // Auto-save every live change on the stereo or pushed from Velo Link into the active user profile
+        viewModelScope.launch {
+            preferences.settingsFlow.collect { settings ->
+                if (!profilesInitialized || isSwitchingProfile) return@collect
+                scheduleSaveActiveProfile(settings)
+            }
         }
 
         // Configure & react to companion bridge settings (Car Receiver vs Phone Transmitter)
@@ -446,7 +465,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     id = upload.id,
                     jpegBytes = bytes,
                     existingPaths = existing,
-                    clearFirst = upload.clearFirst
+                    clearFirst = upload.clearFirst,
+                    protectedPaths = protectedPathsForActiveProfile(),
+                    ownerTag = _driverProfilesState.value.activeProfileId
                 )
                 if (updated.isNotEmpty()) {
                     photoActiveIndexFlow.value = (updated.size - 1).coerceAtLeast(0)
@@ -1020,7 +1041,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setCustomWallpaperFromUri(uri: Uri) {
         viewModelScope.launch {
-            val savedPath = photoRepository.importWallpaperFromUri(uri)
+            val prevPath = _uiState.value.settings.customWallpaperPath
+            val savedPath = photoRepository.importWallpaperFromUri(
+                uri = uri,
+                previousPath = prevPath,
+                protectedPaths = protectedPathsForActiveProfile()
+            )
             if (!savedPath.isNullOrBlank()) {
                 preferences.setCustomWallpaperPath(savedPath)
                 preferences.setBackgroundStyle(LauncherBackgroundStyle.CUSTOM_PHOTO)
@@ -1031,7 +1057,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun clearCustomWallpaper() {
         viewModelScope.launch {
-            photoRepository.clearWallpaper()
+            val prevPath = _uiState.value.settings.customWallpaperPath
+            photoRepository.clearWallpaper(
+                currentPath = prevPath,
+                protectedPaths = protectedPathsForActiveProfile()
+            )
             preferences.setCustomWallpaperPath("")
             if (_uiState.value.settings.backgroundStyle == LauncherBackgroundStyle.CUSTOM_PHOTO) {
                 preferences.setBackgroundStyle(LauncherBackgroundStyle.THEME_GLOW)
@@ -1787,7 +1817,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             photosStateFlow.update { it.copy(isImporting = true) }
             try {
                 val existing = photosStateFlow.value.photoPaths
-                val updated = photoRepository.importPhotosFromUris(uris, existing)
+                val updated = photoRepository.importPhotosFromUris(
+                    uris = uris,
+                    existingPaths = existing,
+                    protectedPaths = protectedPathsForActiveProfile()
+                )
                 val firstNewIdx = if (existing.isNotEmpty() && updated.size > existing.size) {
                     existing.size
                 } else {
@@ -1866,7 +1900,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val pathToDelete = paths[idx]
         val remaining = paths.toMutableList().apply { removeAt(idx) }
         viewModelScope.launch {
-            photoRepository.deletePhotoFile(pathToDelete)
+            photoRepository.deletePhotoFile(
+                path = pathToDelete,
+                protectedPaths = protectedPathsForActiveProfile()
+            )
             photoActiveIndexFlow.value = if (remaining.isEmpty()) 0 else idx.coerceIn(0, remaining.size - 1)
             preferences.setPhotoPaths(remaining)
         }
@@ -1875,7 +1912,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun clearAllPhotos(syncRemote: Boolean = true) {
         val paths = photosStateFlow.value.photoPaths
         viewModelScope.launch {
-            photoRepository.clearAllPhotos(paths)
+            photoRepository.clearAllPhotos(
+                paths = paths,
+                protectedPaths = protectedPathsForActiveProfile()
+            )
             photoActiveIndexFlow.value = 0
             preferences.setPhotoPaths(emptyList())
             if (syncRemote &&
@@ -2158,6 +2198,196 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setUpdateRepoSlug(slug: String) {
         viewModelScope.launch {
             preferences.setUpdateRepoSlug(slug)
+        }
+    }
+
+    private fun protectedPathsForActiveProfile(): Set<String> {
+        val state = _driverProfilesState.value
+        val activeId = state.activeProfile?.id ?: return emptySet()
+        return state.referencedMediaPaths(excludeProfileId = activeId)
+    }
+
+    private fun scheduleSaveActiveProfile(settings: LauncherSettingsState) {
+        profileSaveJob?.cancel()
+        profileSaveJob = viewModelScope.launch {
+            delay(400L)
+            persistSettingsToActiveProfile(settings)
+        }
+    }
+
+    private suspend fun persistSettingsToActiveProfile(settings: LauncherSettingsState) {
+        val current = _driverProfilesState.value
+        val active = current.activeProfile ?: return
+        val newSnapshot = DriverProfileRepository.extractSnapshot(settings)
+        if (active.snapshot == newSnapshot) return
+        val updatedProfile = active.copy(
+            snapshot = newSnapshot,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        val updatedState = current.copy(
+            profiles = current.profiles.map { if (it.id == active.id) updatedProfile else it }
+        )
+        _driverProfilesState.value = updatedState
+        driverProfileRepository.save(updatedState)
+    }
+
+    private suspend fun applyProfileSnapshotToDevice(snapshot: DriverProfileSnapshot) {
+        isSwitchingProfile = true
+        profileSaveJob?.cancel()
+        try {
+            liveCardOpacityOverrideFlow.value = null
+            photoActiveIndexFlow.value = 0
+            preferences.applyProfileSnapshot(snapshot)
+
+            val currentEq = equalizerRepository.eqState.value
+            val restoredBands = if (snapshot.eqBandLevelsRaw.isNotBlank()) {
+                CarEqualizerRepository.deserializeBandLevels(
+                    raw = snapshot.eqBandLevelsRaw,
+                    expectedCount = currentEq.bandCenterFreqsHz.size,
+                    minMb = currentEq.minLevelMb,
+                    maxMb = currentEq.maxLevelMb
+                )
+            } else {
+                CarEqualizerRepository.computePresetBands(
+                    preset = EqualizerPreset.fromId(snapshot.eqPresetId),
+                    bandFreqsHz = currentEq.bandCenterFreqsHz,
+                    minMb = currentEq.minLevelMb,
+                    maxMb = currentEq.maxLevelMb
+                )
+            }
+            equalizerRepository.applyConfig(
+                enabled = snapshot.eqEnabled,
+                presetId = snapshot.eqPresetId,
+                bandLevelsMb = restoredBands,
+                bassBoostPercent = snapshot.eqBassBoostPercent
+            )
+            delay(150L)
+        } finally {
+            isSwitchingProfile = false
+        }
+        if (_uiState.value.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER &&
+            companionBridgeRepository.bridgeState.value.isAnyLinkConnected
+        ) {
+            sendCurrentSettingsToPhone()
+        }
+    }
+
+    fun switchDriverProfile(profileId: String) {
+        viewModelScope.launch {
+            if (!profilesInitialized) return@launch
+            val current = _driverProfilesState.value
+            if (current.activeProfile?.id == profileId) return@launch
+            val target = current.profiles.firstOrNull { it.id == profileId } ?: return@launch
+
+            persistSettingsToActiveProfile(preferences.getSnapshot())
+            val latest = _driverProfilesState.value
+            val freshTarget = latest.profiles.firstOrNull { it.id == profileId } ?: target
+            val nextState = latest.copy(activeProfileId = freshTarget.id)
+            _driverProfilesState.value = nextState
+            driverProfileRepository.save(nextState)
+
+            applyProfileSnapshotToDevice(freshTarget.snapshot)
+            statusMessageFlow.value = "Perfil activo: ${freshTarget.name}"
+        }
+    }
+
+    fun createDriverProfile(
+        name: String,
+        avatarColorHex: Long,
+        copyCurrentSettings: Boolean
+    ) {
+        viewModelScope.launch {
+            if (!profilesInitialized) return@launch
+            val currentSettings = preferences.getSnapshot()
+            persistSettingsToActiveProfile(currentSettings)
+            val latest = _driverProfilesState.value
+            if (latest.profiles.size >= DriverProfileRepository.MAX_PROFILES) {
+                statusMessageFlow.value = "Máximo de ${DriverProfileRepository.MAX_PROFILES} usuarios alcanzado."
+                return@launch
+            }
+            val cleanName = DriverProfileRepository.sanitizeProfileName(name)
+            val snapshot = if (copyCurrentSettings) {
+                DriverProfileRepository.extractSnapshot(currentSettings)
+            } else {
+                DriverProfileSnapshot()
+            }
+            val newProfile = DriverProfile(
+                id = DriverProfileRepository.generateProfileId(),
+                name = cleanName,
+                avatarColorHex = avatarColorHex,
+                snapshot = snapshot,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            val nextState = latest.copy(
+                profiles = latest.profiles + newProfile,
+                activeProfileId = newProfile.id
+            )
+            _driverProfilesState.value = nextState
+            driverProfileRepository.save(nextState)
+
+            if (!copyCurrentSettings) {
+                applyProfileSnapshotToDevice(snapshot)
+            }
+            statusMessageFlow.value = "Usuario creado: $cleanName"
+        }
+    }
+
+    fun updateDriverProfile(profileId: String, newName: String, avatarColorHex: Long) {
+        viewModelScope.launch {
+            val current = _driverProfilesState.value
+            val cleanName = DriverProfileRepository.sanitizeProfileName(newName)
+            val nextState = current.copy(
+                profiles = current.profiles.map {
+                    if (it.id == profileId) {
+                        it.copy(
+                            name = cleanName,
+                            avatarColorHex = avatarColorHex,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    } else {
+                        it
+                    }
+                }
+            )
+            _driverProfilesState.value = nextState
+            driverProfileRepository.save(nextState)
+        }
+    }
+
+    fun deleteDriverProfile(profileId: String) {
+        viewModelScope.launch {
+            val current = _driverProfilesState.value
+            if (current.profiles.size <= 1) {
+                statusMessageFlow.value = "Debe existir al menos un usuario."
+                return@launch
+            }
+            val target = current.profiles.firstOrNull { it.id == profileId } ?: return@launch
+            val remaining = current.profiles.filterNot { it.id == profileId }
+            val wasActive = current.activeProfile?.id == profileId
+            val nextActive = if (wasActive) remaining.first() else (remaining.firstOrNull { it.id == current.activeProfileId } ?: remaining.first())
+            val nextState = DriverProfilesState(
+                profiles = remaining,
+                activeProfileId = nextActive.id
+            )
+            _driverProfilesState.value = nextState
+            driverProfileRepository.save(nextState)
+
+            // Delete media files that belonged exclusively to the deleted profile
+            val stillReferenced = nextState.referencedMediaPaths()
+            target.snapshot.referencedMediaPaths().forEach { path ->
+                if (path !in stillReferenced) {
+                    if (path == target.snapshot.customWallpaperPath) {
+                        photoRepository.clearWallpaper(path, stillReferenced)
+                    } else {
+                        photoRepository.deletePhotoFile(path, stillReferenced)
+                    }
+                }
+            }
+
+            if (wasActive) {
+                applyProfileSnapshotToDevice(nextActive.snapshot)
+            }
+            statusMessageFlow.value = "Usuario eliminado: ${target.name}"
         }
     }
 

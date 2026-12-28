@@ -179,6 +179,7 @@ private fun VeloLauncherRoot(
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val cloudLinkState by viewModel.cloudLinkState.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val driverProfilesState by viewModel.driverProfilesState.collectAsStateWithLifecycle()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
@@ -597,7 +598,12 @@ private fun VeloLauncherRoot(
                     onShowUpdateDialog = viewModel::showAvailableUpdateDialog,
                     onOpenUpdateDownload = { ctx, repo -> viewModel.openUpdateDownload(ctx, repoSlugOverride = repo) },
                     onOpenReleasesPage = { ctx, repo -> viewModel.openReleasesPage(ctx, repoSlugOverride = repo) },
-                    onSetUpdateRepoSlug = viewModel::setUpdateRepoSlug
+                    onSetUpdateRepoSlug = viewModel::setUpdateRepoSlug,
+                    driverProfilesState = driverProfilesState,
+                    onSwitchDriverProfile = viewModel::switchDriverProfile,
+                    onCreateDriverProfile = viewModel::createDriverProfile,
+                    onUpdateDriverProfile = viewModel::updateDriverProfile,
+                    onDeleteDriverProfile = viewModel::deleteDriverProfile
                 )
             }
 

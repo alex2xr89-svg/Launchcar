@@ -47,7 +47,8 @@ class PhotoRepository(private val context: Context) {
 
     suspend fun importPhotosFromUris(
         uris: List<Uri>,
-        existingPaths: List<String>
+        existingPaths: List<String>,
+        protectedPaths: Set<String> = emptySet()
     ): List<String> = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext pruneMissingFiles(existingPaths)
 
@@ -68,7 +69,9 @@ class PhotoRepository(private val context: Context) {
         val overflowCount = (combined.size - MAX_PHOTOS).coerceAtLeast(0)
         if (overflowCount > 0) {
             combined.take(overflowCount).forEach { evicted ->
-                runCatching { File(evicted).delete() }
+                if (evicted !in protectedPaths) {
+                    runCatching { File(evicted).delete() }
+                }
                 if (cachedPath == evicted) {
                     cachedPath = null
                     cachedBitmap = null
@@ -101,22 +104,42 @@ class PhotoRepository(private val context: Context) {
         imageBitmap
     }
 
-    suspend fun deletePhotoFile(path: String) = withContext(Dispatchers.IO) {
+    suspend fun deletePhotoFile(
+        path: String,
+        protectedPaths: Set<String> = emptySet()
+    ) = withContext(Dispatchers.IO) {
         if (cachedPath == path) {
             cachedPath = null
             cachedBitmap = null
         }
-        runCatching { File(path).delete() }
+        if (path !in protectedPaths) {
+            runCatching { File(path).delete() }
+        }
     }
 
-    suspend fun clearAllPhotos(paths: List<String>) = withContext(Dispatchers.IO) {
+    suspend fun clearAllPhotos(
+        paths: List<String>,
+        protectedPaths: Set<String> = emptySet()
+    ) = withContext(Dispatchers.IO) {
         cachedPath = null
         cachedBitmap = null
         paths.forEach { path ->
-            runCatching { File(path).delete() }
+            if (path !in protectedPaths) {
+                runCatching { File(path).delete() }
+            }
         }
-        photosDir.listFiles()?.forEach { file ->
-            runCatching { file.delete() }
+        if (protectedPaths.isEmpty()) {
+            photosDir.listFiles()?.forEach { file ->
+                runCatching { file.delete() }
+            }
+        } else {
+            val activeSet = paths.toSet()
+            photosDir.listFiles()?.forEach { file ->
+                val abs = file.absolutePath
+                if (abs !in protectedPaths && abs in activeSet) {
+                    runCatching { file.delete() }
+                }
+            }
         }
     }
 
@@ -179,7 +202,9 @@ class PhotoRepository(private val context: Context) {
         id: String,
         jpegBytes: ByteArray,
         existingPaths: List<String>,
-        clearFirst: Boolean = false
+        clearFirst: Boolean = false,
+        protectedPaths: Set<String> = emptySet(),
+        ownerTag: String = ""
     ): List<String> = withContext(Dispatchers.IO) {
         if (jpegBytes.isEmpty()) return@withContext pruneMissingFiles(existingPaths)
         photosDir.mkdirs()
@@ -194,15 +219,29 @@ class PhotoRepository(private val context: Context) {
         val current = if (clearFirst) {
             cachedPath = null
             cachedBitmap = null
-            photosDir.listFiles()?.forEach { runCatching { it.delete() } }
+            if (protectedPaths.isEmpty()) {
+                photosDir.listFiles()?.forEach { runCatching { it.delete() } }
+            } else {
+                existingPaths.forEach { path ->
+                    if (path !in protectedPaths) {
+                        runCatching { File(path).delete() }
+                    }
+                }
+            }
             mutableListOf()
         } else {
             pruneMissingFiles(existingPaths).toMutableList()
         }
 
+        val safeOwner = ownerTag.replace(Regex("[^a-zA-Z0-9_-]"), "").take(18)
         val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48)
             .ifBlank { UUID.randomUUID().toString() }
-        val outFile = File(photosDir, "sync_${safeId}.jpg")
+        val fileName = if (safeOwner.isNotEmpty()) {
+            "sync_${safeOwner}_${safeId}.jpg"
+        } else {
+            "sync_${safeId}.jpg"
+        }
+        val outFile = File(photosDir, fileName)
         val wrote = runCatching {
             FileOutputStream(outFile).use { fos ->
                 fos.write(jpegBytes)
@@ -222,7 +261,9 @@ class PhotoRepository(private val context: Context) {
         val overflowCount = (combined.size - MAX_PHOTOS).coerceAtLeast(0)
         if (overflowCount > 0) {
             combined.take(overflowCount).forEach { evicted ->
-                runCatching { File(evicted).delete() }
+                if (evicted !in protectedPaths) {
+                    runCatching { File(evicted).delete() }
+                }
                 if (cachedPath == evicted) {
                     cachedPath = null
                     cachedBitmap = null
@@ -232,14 +273,22 @@ class PhotoRepository(private val context: Context) {
         combined.takeLast(MAX_PHOTOS)
     }
 
-    suspend fun importWallpaperFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+    suspend fun importWallpaperFromUri(
+        uri: Uri,
+        previousPath: String = "",
+        protectedPaths: Set<String> = emptySet()
+    ): String? = withContext(Dispatchers.IO) {
+        val targetFile = File(context.filesDir, "velo_wallpaper_${UUID.randomUUID()}.jpg")
         val saved = copyDownscaledJpegToFile(
             uri = uri,
-            outFile = wallpaperFile,
+            outFile = targetFile,
             maxEdgePx = WALLPAPER_MAX_EDGE_PX,
             quality = WALLPAPER_JPEG_QUALITY
         )
         if (saved != null) {
+            if (previousPath.isNotBlank() && previousPath != saved && previousPath !in protectedPaths) {
+                runCatching { File(previousPath).delete() }
+            }
             cachedWallpaperPath = null
             cachedWallpaperBitmap = null
         }
@@ -269,10 +318,18 @@ class PhotoRepository(private val context: Context) {
         imageBitmap
     }
 
-    suspend fun clearWallpaper() = withContext(Dispatchers.IO) {
+    suspend fun clearWallpaper(
+        currentPath: String = "",
+        protectedPaths: Set<String> = emptySet()
+    ) = withContext(Dispatchers.IO) {
         cachedWallpaperPath = null
         cachedWallpaperBitmap = null
-        runCatching { wallpaperFile.delete() }
+        if (currentPath.isNotBlank() && currentPath !in protectedPaths) {
+            runCatching { File(currentPath).delete() }
+        }
+        if (wallpaperFile.absolutePath !in protectedPaths) {
+            runCatching { wallpaperFile.delete() }
+        }
     }
 
     fun trimMemory() {

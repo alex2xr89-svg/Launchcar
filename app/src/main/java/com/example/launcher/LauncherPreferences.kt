@@ -932,4 +932,97 @@ class LauncherPreferences(private val context: Context) {
         val normalized = AppUpdateRepository.normalizeRepoSlug(slug)
         context.veloDataStore.edit { it[Keys.UPDATE_REPO_SLUG] = normalized }
     }
+
+    suspend fun applyProfileSnapshot(snapshot: DriverProfileSnapshot) {
+        context.veloDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = snapshot.themeMode.storageKey
+            prefs[Keys.ACCENT_STYLE] = snapshot.accentStyle.storageKey
+            prefs[Keys.BACKGROUND_STYLE] = snapshot.backgroundStyle.storageKey
+            prefs[Keys.CUSTOM_WALLPAPER_PATH] = snapshot.customWallpaperPath
+            prefs[Keys.MUSIC_VISUALIZER_STYLE] = snapshot.musicVisualizerStyle.storageKey
+            prefs[Keys.SHOW_ICONS] = snapshot.showIcons
+            prefs[Keys.AUTO_LAUNCH_SINGLE] = snapshot.autoLaunchSingleMatch
+            prefs[Keys.USE_24H_CLOCK] = snapshot.use24HourClock
+            prefs[Keys.PINNED_PACKAGES_ORDERED] = snapshot.pinnedPackages.joinToString("|")
+            prefs[Keys.HIDDEN_PACKAGES] = snapshot.hiddenPackages
+
+            prefs[Keys.SHOW_PLAYER_CARD] = snapshot.showPlayerCard
+            prefs[Keys.SHOW_MAPS_CARD] = snapshot.showMapsCard
+            prefs[Keys.SHOW_ANDROID_AUTO_CARD] = snapshot.showAndroidAutoCard
+            prefs[Keys.SHOW_ODOMETER_CARD] = snapshot.showOdometerCard
+            prefs[Keys.SHOW_NOTIFICATIONS_CARD] = snapshot.showNotificationsCard
+            prefs[Keys.SHOW_EQUALIZER_CARD] = snapshot.showEqualizerCard
+            prefs[Keys.SHOW_CLOCK_CARD] = snapshot.showClockCard
+            prefs[Keys.SHOW_PHOTOS_CARD] = snapshot.showPhotosCard
+
+            prefs[Keys.ANDROID_AUTO_PACKAGE] = snapshot.androidAutoPackage
+            prefs[Keys.ANDROID_AUTO_LAUNCH_MODE] = snapshot.androidAutoLaunchMode.key
+            prefs[Keys.ODOMETER_DISPLAY_MODE] = snapshot.odometerDisplayMode.storageKey
+            prefs[Keys.ODOMETER_BACKGROUND_STYLE] = snapshot.odometerBackgroundStyle.storageKey
+
+            prefs[Keys.PLAYER_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.PLAYER_WIDTH_FRACTION] = snapshot.playerWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.PLAYER_HEIGHT_FRACTION] = snapshot.playerHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.PLAYER_POS_X_FRACTION] = snapshot.playerPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.PLAYER_POS_Y_FRACTION] = snapshot.playerPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.MAPS_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.MAPS_WIDTH_FRACTION] = snapshot.mapsWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.MAPS_HEIGHT_FRACTION] = snapshot.mapsHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.MAPS_POS_X_FRACTION] = snapshot.mapsPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.MAPS_POS_Y_FRACTION] = snapshot.mapsPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.ANDROID_AUTO_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.ANDROID_AUTO_WIDTH_FRACTION] = snapshot.androidAutoWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.ANDROID_AUTO_HEIGHT_FRACTION] = snapshot.androidAutoHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.ANDROID_AUTO_POS_X_FRACTION] = snapshot.androidAutoPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.ANDROID_AUTO_POS_Y_FRACTION] = snapshot.androidAutoPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.ODOMETER_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.ODOMETER_WIDTH_FRACTION] = snapshot.odometerWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.ODOMETER_HEIGHT_FRACTION] = snapshot.odometerHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.ODOMETER_POS_X_FRACTION] = snapshot.odometerPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.ODOMETER_POS_Y_FRACTION] = snapshot.odometerPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.NOTIFICATIONS_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.NOTIFICATIONS_WIDTH_FRACTION] = snapshot.notificationsWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.NOTIFICATIONS_HEIGHT_FRACTION] = snapshot.notificationsHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.NOTIFICATIONS_POS_X_FRACTION] = snapshot.notificationsPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.NOTIFICATIONS_POS_Y_FRACTION] = snapshot.notificationsPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.EQUALIZER_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.EQUALIZER_WIDTH_FRACTION] = snapshot.equalizerWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.EQUALIZER_HEIGHT_FRACTION] = snapshot.equalizerHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.EQUALIZER_POS_X_FRACTION] = snapshot.equalizerPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.EQUALIZER_POS_Y_FRACTION] = snapshot.equalizerPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.CLOCK_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.CLOCK_WIDTH_FRACTION] = snapshot.clockWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.CLOCK_HEIGHT_FRACTION] = snapshot.clockHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.CLOCK_POS_X_FRACTION] = snapshot.clockPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.CLOCK_POS_Y_FRACTION] = snapshot.clockPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.PHOTOS_LAYOUT_CUSTOMIZED] = true
+            prefs[Keys.PHOTOS_WIDTH_FRACTION] = snapshot.photosWidthFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.PHOTOS_HEIGHT_FRACTION] = snapshot.photosHeightFraction.coerceIn(0.18f, 1.0f)
+            prefs[Keys.PHOTOS_POS_X_FRACTION] = snapshot.photosPosXFraction.coerceIn(0f, 1f)
+            prefs[Keys.PHOTOS_POS_Y_FRACTION] = snapshot.photosPosYFraction.coerceIn(0f, 1f)
+
+            prefs[Keys.PHOTO_PATHS_RAW] = snapshot.photoPathsRaw
+            prefs[Keys.PHOTO_INTERVAL_SECONDS] = PhotoRepository.clampIntervalSeconds(snapshot.photoIntervalSeconds)
+            prefs[Keys.PHOTOS_PAUSED] = snapshot.photosPaused
+
+            prefs[Keys.EQ_ENABLED] = snapshot.eqEnabled
+            prefs[Keys.EQ_PRESET_ID] = snapshot.eqPresetId
+            prefs[Keys.EQ_BAND_LEVELS_MB] = snapshot.eqBandLevelsRaw
+            prefs[Keys.EQ_BASS_BOOST_PERCENT] = snapshot.eqBassBoostPercent.coerceIn(0, 100)
+
+            prefs[Keys.UI_SCALE] = snapshot.uiScale.coerceIn(0.8f, 1.4f)
+            prefs[Keys.CARD_OPACITY] = LauncherSettingsState.clampCardOpacity(snapshot.cardOpacity)
+            prefs[Keys.GPS_SOURCE_MODE] = snapshot.gpsSourceMode.key
+            prefs[Keys.ASSISTANT_NAME] = WakeWordMatcher.sanitizeName(snapshot.assistantName)
+            prefs[Keys.ASSISTANT_WAKE_WORD_ENABLED] = snapshot.assistantWakeWordEnabled
+            prefs[Keys.ASSISTANT_OFFLINE_ONLY] = snapshot.assistantOfflineOnly
+        }
+    }
 }

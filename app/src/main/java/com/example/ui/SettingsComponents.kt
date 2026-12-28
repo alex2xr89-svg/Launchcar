@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Palette
@@ -61,6 +62,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.launcher.AppUpdateCheckState
 import com.example.launcher.AppUpdateRepository
+import com.example.launcher.DriverProfilesState
 import com.example.launcher.LauncherUiState
 
 internal enum class SettingsSubScreen(
@@ -69,6 +71,12 @@ internal enum class SettingsSubScreen(
     val subtitleRes: Int,
     val icon: ImageVector
 ) {
+    PROFILES(
+        key = "profiles",
+        titleRes = R.string.settings_section_profiles,
+        subtitleRes = R.string.settings_card_profiles_sub,
+        icon = Icons.Outlined.ManageAccounts
+    ),
     SYSTEM(
         key = "system",
         titleRes = R.string.settings_section_system,
@@ -129,6 +137,7 @@ internal enum class SettingsSubScreen(
 internal fun SettingsMenuHub(
     uiState: LauncherUiState,
     appUpdateState: AppUpdateCheckState,
+    driverProfilesState: DriverProfilesState = DriverProfilesState(),
     onSelectSubScreen: (SettingsSubScreen) -> Unit
 ) {
     val entries = SettingsSubScreen.entries
@@ -141,7 +150,9 @@ internal fun SettingsMenuHub(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     rowItems.forEach { item ->
+                        val activeProfile = driverProfilesState.activeProfile
                         val badgeText = when (item) {
+                            SettingsSubScreen.PROFILES -> activeProfile?.name
                             SettingsSubScreen.UPDATES -> when (appUpdateState) {
                                 is AppUpdateCheckState.UpdateAvailable -> "v${appUpdateState.info.versionName}"
                                 is AppUpdateCheckState.Checking -> "..."
@@ -160,6 +171,11 @@ internal fun SettingsMenuHub(
                             else -> null
                         }
                         val liveSubtitle = when (item) {
+                            SettingsSubScreen.PROFILES -> if (driverProfilesState.profiles.isNotEmpty()) {
+                                "${driverProfilesState.profiles.size} usuario(s) · fotos, colores y diseño propios"
+                            } else {
+                                stringResource(item.subtitleRes)
+                            }
                             SettingsSubScreen.LINK -> if (uiState.companionBridge.isAnyLinkConnected) {
                                 "Conectado · ${uiState.companionBridge.connectedPeerName ?: "Velo Link"}"
                             } else {

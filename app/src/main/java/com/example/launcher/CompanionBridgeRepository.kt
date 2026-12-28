@@ -277,8 +277,16 @@ class CompanionBridgeRepository(private val context: Context) {
                 if (!_bridgeState.value.isNsdRegistered || networkChanged || ipChanged) {
                     registerNsdService(preferredNetwork = network)
                 }
-            } else if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isNsdDiscovering) {
-                startNsdDiscovery()
+                if (!_bridgeState.value.isWifiConnected) {
+                    startCarHotspotClientLoop()
+                }
+            } else if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                if (!_bridgeState.value.isNsdDiscovering) {
+                    startNsdDiscovery()
+                }
+                if (wifiServerJob?.isActive != true) {
+                    startWifiReceiver()
+                }
             }
             ensureMissingTransports()
         }
@@ -315,8 +323,11 @@ class CompanionBridgeRepository(private val context: Context) {
     private var wifiServerJob: Job? = null
     private var btServerJob: Job? = null
     private var wifiClientJob: Job? = null
+    private var carHotspotClientJob: Job? = null
     private var btClientJob: Job? = null
     private var nsdRetryJob: Job? = null
+    @Volatile
+    private var confirmedHotspotGateway: String? = null
 
     private var wifiServerSocket: ServerSocket? = null
     private var btServerSocket: BluetoothServerSocket? = null
@@ -368,6 +379,7 @@ class CompanionBridgeRepository(private val context: Context) {
             val request = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
             connectivityManager?.registerNetworkCallback(request, wifiNetworkCallback)
         }
@@ -476,11 +488,13 @@ class CompanionBridgeRepository(private val context: Context) {
             CompanionDeviceRole.CAR_RECEIVER -> {
                 acquireMulticastLock()
                 startWifiReceiver()
+                startCarHotspotClientLoop()
                 startBluetoothReceiver()
             }
             CompanionDeviceRole.PHONE_TRANSMITTER -> {
                 acquireMulticastLock()
                 startNsdDiscovery()
+                startWifiReceiver()
                 startWifiClientLoop()
                 startBluetoothClientLoop()
             }
@@ -503,6 +517,9 @@ class CompanionBridgeRepository(private val context: Context) {
                 } else if (!_bridgeState.value.isNsdRegistered) {
                     registerNsdService()
                 }
+                if (carHotspotClientJob?.isActive != true) {
+                    startCarHotspotClientLoop()
+                }
                 if (btServerJob?.isActive != true) {
                     startBluetoothReceiver()
                 }
@@ -511,6 +528,9 @@ class CompanionBridgeRepository(private val context: Context) {
                 acquireMulticastLock()
                 if (!_bridgeState.value.isNsdDiscovering) {
                     startNsdDiscovery()
+                }
+                if (wifiServerJob?.isActive != true) {
+                    startWifiReceiver()
                 }
                 if (wifiClientJob?.isActive != true) {
                     startWifiClientLoop()
@@ -538,11 +558,13 @@ class CompanionBridgeRepository(private val context: Context) {
     }
 
     private fun startWifiReceiver() {
-        registerNsdService()
+        if (currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+            registerNsdService()
+        }
         wifiServerJob?.cancel()
         wifiServerJob = scope.launch {
             var bindAttempts = 0
-            while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+            while (isActive && currentRole != CompanionDeviceRole.OFF) {
                 var server: ServerSocket? = null
                 try {
                     synchronized(serverSocketLock) {
@@ -552,13 +574,13 @@ class CompanionBridgeRepository(private val context: Context) {
                             runCatching { stale.close() }
                         }
                     }
-                    if (!isActive || currentRole != CompanionDeviceRole.CAR_RECEIVER) break
+                    if (!isActive || currentRole == CompanionDeviceRole.OFF) break
                     val created = ServerSocket().apply {
                         reuseAddress = true
                         bind(InetSocketAddress(WIFI_PORT))
                     }
                     val keepSocket = synchronized(serverSocketLock) {
-                        if (!isActive || currentRole != CompanionDeviceRole.CAR_RECEIVER) {
+                        if (!isActive || currentRole == CompanionDeviceRole.OFF) {
                             false
                         } else {
                             activeGlobalWifiServerSocket?.let { old -> runCatching { old.close() } }
@@ -580,7 +602,7 @@ class CompanionBridgeRepository(private val context: Context) {
                             localIpAddresses = readLocalIpv4Addresses()
                         )
                     }
-                    while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                    while (isActive && currentRole != CompanionDeviceRole.OFF) {
                         val socket = server.accept().apply {
                             runCatching {
                                 tcpNoDelay = true
@@ -600,7 +622,7 @@ class CompanionBridgeRepository(private val context: Context) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                    if (isActive && currentRole != CompanionDeviceRole.OFF) {
                         val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                         val isAddrInUse = msg.contains("EADDRINUSE", ignoreCase = true) ||
                             msg.contains("Address already in use", ignoreCase = true)
@@ -781,6 +803,10 @@ class CompanionBridgeRepository(private val context: Context) {
         wifiClientJob?.cancel()
         wifiClientJob = scope.launch {
             while (isActive && currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                if (_bridgeState.value.isWifiConnected) {
+                    delay(2000L)
+                    continue
+                }
                 val rawTarget = targetWifiHost
                     .ifBlank { _bridgeState.value.discoveredCarHost.orEmpty() }
                     .ifBlank { readWifiGatewayIpv4().orEmpty() }
@@ -790,6 +816,10 @@ class CompanionBridgeRepository(private val context: Context) {
                     continue
                 }
                 val (host, port) = target
+                if (isSelfOrLoopbackHost(host, readLocalIpv4Addresses())) {
+                    delay(2000L)
+                    continue
+                }
                 var socket: Socket? = null
                 try {
                     socket = Socket().apply {
@@ -811,12 +841,66 @@ class CompanionBridgeRepository(private val context: Context) {
                     throw e
                 } catch (e: Exception) {
                     runCatching { socket?.close() }
-                    if (isActive && currentRole == CompanionDeviceRole.PHONE_TRANSMITTER) {
+                    if (isActive && currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isWifiConnected) {
                         val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                         _bridgeState.update { it.copy(lastWifiError = "No conecta a $host:$port ($msg)") }
                     }
                 }
                 delay(2500L)
+            }
+        }
+    }
+
+    /**
+     * Reverse-connect loop for the car head unit: when connected to the phone's
+     * Wi-Fi hotspot, the phone IS the Wi-Fi gateway/DHCP server. Dialing it
+     * directly on WIFI_PORT avoids NSD/mDNS issues on hotspots and connects
+     * automatically with zero manual IP entry.
+     */
+    private fun startCarHotspotClientLoop() {
+        carHotspotClientJob?.cancel()
+        carHotspotClientJob = scope.launch {
+            while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
+                if (_bridgeState.value.isWifiConnected) {
+                    delay(2500L)
+                    continue
+                }
+                val wifiTarget = findWifiGatewayWithNetwork()
+                val gateway = wifiTarget?.second
+                if (gateway.isNullOrBlank()) {
+                    confirmedHotspotGateway = null
+                    delay(2500L)
+                    continue
+                }
+                val wifiNetwork = wifiTarget.first
+                var socket: Socket? = null
+                try {
+                    socket = runCatching {
+                        wifiNetwork?.socketFactory?.createSocket()
+                    }.getOrNull() ?: Socket()
+                    socket.apply {
+                        tcpNoDelay = true
+                        keepAlive = true
+                    }
+                    socket.connect(InetSocketAddress(gateway, WIFI_PORT), 2200)
+                    confirmedHotspotGateway = gateway
+                    _bridgeState.update { it.copy(lastWifiError = null) }
+                    Log.d(TAG, "Hotspot auto-connected to phone gateway $gateway:$WIFI_PORT")
+                    handleSocketSession(
+                        input = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8), 4096),
+                        writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), 4096),
+                        closeable = socket,
+                        isWifi = true,
+                        peerName = gateway
+                    )
+                } catch (e: CancellationException) {
+                    runCatching { socket?.close() }
+                    throw e
+                } catch (_: Exception) {
+                    runCatching { socket?.close() }
+                }
+                val retryMs = if (confirmedHotspotGateway == gateway) 2000L else 6000L
+                delay(retryMs)
             }
         }
     }
@@ -1475,13 +1559,16 @@ class CompanionBridgeRepository(private val context: Context) {
         wifiServerJob?.cancel()
         btServerJob?.cancel()
         wifiClientJob?.cancel()
+        carHotspotClientJob?.cancel()
         btClientJob?.cancel()
         nsdRetryJob?.cancel()
         wifiServerJob = null
         btServerJob = null
         wifiClientJob = null
+        carHotspotClientJob = null
         btClientJob = null
         nsdRetryJob = null
+        confirmedHotspotGateway = null
 
         unregisterNsdService()
         stopNsdDiscovery()
@@ -1544,22 +1631,38 @@ class CompanionBridgeRepository(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun readWifiGatewayIpv4(): String? {
+    private fun readWifiGatewayIpv4(): String? = findWifiGatewayWithNetwork()?.second
+
+    private fun findWifiGatewayWithNetwork(): Pair<Network?, String>? {
         return runCatching {
             val cm = connectivityManager ?: return@runCatching null
-            val active = cm.activeNetwork ?: return@runCatching null
-            val caps = cm.getNetworkCapabilities(active) ?: return@runCatching null
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@runCatching null
-            val linkProps = cm.getLinkProperties(active) ?: return@runCatching null
-            val gateway = linkProps.routes
-                .firstOrNull { route ->
-                    route.isDefaultRoute && route.gateway is Inet4Address
-                }
-                ?.gateway?.hostAddress
-                ?.takeIf { isPrivateLanIpv4(it) }
-                ?: return@runCatching null
+            val candidates = buildList {
+                cm.activeNetwork?.let { add(it) }
+                cm.allNetworks.forEach { if (it !in this) add(it) }
+            }
             val ownIps = readLocalIpv4Addresses()
-            if (gateway in ownIps) null else gateway
+            for (network in candidates) {
+                val caps = cm.getNetworkCapabilities(network) ?: continue
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                val linkProps = cm.getLinkProperties(network) ?: continue
+                val dhcpIp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    linkProps.dhcpServerAddress?.hostAddress
+                        ?.takeIf { isPrivateLanIpv4(it) && it !in ownIps }
+                } else {
+                    null
+                }
+                val routeGateway = linkProps.routes
+                    .firstOrNull { route ->
+                        route.isDefaultRoute && route.gateway is Inet4Address
+                    }
+                    ?.gateway?.hostAddress
+                    ?.takeIf { isPrivateLanIpv4(it) && it !in ownIps }
+                val targetIp = dhcpIp ?: routeGateway
+                if (!targetIp.isNullOrBlank()) {
+                    return@runCatching network to targetIp
+                }
+            }
+            null
         }.getOrNull()
     }
 

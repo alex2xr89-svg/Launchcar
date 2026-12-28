@@ -195,6 +195,11 @@ fun SettingsScreen(
     onOpenUpdateDownload: (Context, String?) -> Unit = { _, _ -> },
     onOpenReleasesPage: (Context, String?) -> Unit = { _, _ -> },
     onSetUpdateRepoSlug: (String) -> Unit = {},
+    driverProfilesState: com.example.launcher.DriverProfilesState = com.example.launcher.DriverProfilesState(),
+    onSwitchDriverProfile: (String) -> Unit = {},
+    onCreateDriverProfile: (name: String, avatarColorHex: Long, copyCurrentSettings: Boolean) -> Unit = { _, _, _ -> },
+    onUpdateDriverProfile: (profileId: String, newName: String, avatarColorHex: Long) -> Unit = { _, _, _ -> },
+    onDeleteDriverProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -298,7 +303,17 @@ fun SettingsScreen(
                             SettingsMenuHub(
                                 uiState = uiState,
                                 appUpdateState = appUpdateState,
+                                driverProfilesState = driverProfilesState,
                                 onSelectSubScreen = { activeSubScreen = it }
+                            )
+                        }
+                        SettingsSubScreen.PROFILES -> {
+                            DriverProfilesSubScreenContent(
+                                profilesState = driverProfilesState,
+                                onSwitchProfile = onSwitchDriverProfile,
+                                onCreateProfile = onCreateDriverProfile,
+                                onUpdateProfile = onUpdateDriverProfile,
+                                onDeleteProfile = onDeleteDriverProfile
                             )
                         }
                         SettingsSubScreen.SYSTEM -> {
