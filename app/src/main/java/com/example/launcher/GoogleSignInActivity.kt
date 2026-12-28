@@ -338,7 +338,7 @@ class GoogleSignInActivity : ComponentActivity() {
             activeCancellationSignal = null
             val elapsedMs = SystemClock.elapsedRealtime() - startedAtMs
             Log.w(TAG, "Google Sign-In cancelled/dismissed after ${elapsedMs}ms: ${e.message}", e)
-            val advice = classifyCredentialCancellation(e.message, elapsedMs)
+            val advice = classifyCredentialCancellation(e.message, elapsedMs, getAppSigningSha1(this))
             finishWithError(
                 message = advice.message,
                 suggestBrowserFallback = advice.suggestBrowserFallback
@@ -396,10 +396,17 @@ class GoogleSignInActivity : ComponentActivity() {
         }.addOnFailureListener(this) { e ->
             Log.e(TAG, "Firebase browser OAuth failed", e)
             val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-            val message = if (raw.contains("canceled", ignoreCase = true) || raw.contains("cancelled", ignoreCase = true)) {
-                "Inicio de sesión por navegador cancelado."
-            } else {
-                "Error en inicio de sesión por navegador: $raw"
+            val message = when {
+                raw.contains("certificate hash", ignoreCase = true) ||
+                    raw.contains("package certificate", ignoreCase = true) -> {
+                    val sha1 = getAppSigningSha1(this)
+                    val shaHint = if (!sha1.isNullOrBlank()) " SHA-1 de este APK: $sha1." else ""
+                    "Firebase no reconoce la firma (SHA-1) de este APK. Sube debug.keystore.base64 a GitHub o agrega este SHA-1 en Firebase Console.$shaHint ($raw)"
+                }
+                raw.contains("canceled", ignoreCase = true) || raw.contains("cancelled", ignoreCase = true) ->
+                    "Inicio de sesión por navegador cancelado."
+                else ->
+                    "Error en inicio de sesión por navegador: $raw"
             }
             finishWithError(message = message, suggestBrowserFallback = false)
         }

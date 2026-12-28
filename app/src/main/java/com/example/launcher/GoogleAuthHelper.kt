@@ -104,9 +104,34 @@ data class GoogleSignInErrorAdvice(
 
 internal const val FAST_CANCEL_THRESHOLD_MS = 2_500L
 
+internal fun formatSha1Fingerprint(bytes: ByteArray): String =
+    bytes.joinToString(":") { b -> "%02X".format(b) }
+
+@Suppress("DEPRECATION")
+internal fun getAppSigningSha1(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val pkg = context.packageName
+    val certBytes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        info.signingInfo?.let { signingInfo ->
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners.firstOrNull()?.toByteArray()
+            } else {
+                signingInfo.signingCertificateHistory.firstOrNull()?.toByteArray()
+            }
+        }
+    } else {
+        val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES)
+        info.signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+    val digest = java.security.MessageDigest.getInstance("SHA-1").digest(certBytes)
+    formatSha1Fingerprint(digest)
+}.getOrNull()
+
 internal fun classifyCredentialCancellation(
     rawMessage: String?,
-    elapsedMs: Long
+    elapsedMs: Long,
+    appSha1: String? = null
 ): GoogleSignInErrorAdvice {
     val cleanMsg = rawMessage.orEmpty().trim()
     val looksLikeConfigError = cleanMsg.contains("28444") ||
@@ -116,8 +141,13 @@ internal fun classifyCredentialCancellation(
         cleanMsg.contains("console", ignoreCase = true) ||
         cleanMsg.contains("misconfig", ignoreCase = true)
     if (looksLikeConfigError) {
+        val shaHint = if (!appSha1.isNullOrBlank()) {
+            " SHA-1 de este APK: $appSha1."
+        } else {
+            ""
+        }
         return GoogleSignInErrorAdvice(
-            message = "Google rechazó la firma del APK (SHA-1). Usa «Usar navegador» o revisa debug.keystore.base64 y Firebase Auth: $cleanMsg",
+            message = "Google rechazó la firma del APK (SHA-1). Usa «Usar navegador (alternativo)», o agrega este SHA-1 en Firebase Console y revisa debug.keystore.base64.$shaHint Detalle: $cleanMsg",
             suggestBrowserFallback = true
         )
     }
@@ -215,7 +245,7 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             val elapsedMs = System.currentTimeMillis() - startedAtMs
             Log.w("Auth", "Google Sign-In cancelled/dismissed after ${elapsedMs}ms: ${e.message}", e)
-            val advice = classifyCredentialCancellation(e.message, elapsedMs)
+            val advice = classifyCredentialCancellation(e.message, elapsedMs, getAppSigningSha1(activity))
             onAuthError(advice.message)
         } catch (e: GetCredentialException) {
             Log.e("Auth", "CredentialManager error (${e.type})", e)

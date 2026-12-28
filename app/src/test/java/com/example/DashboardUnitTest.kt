@@ -741,11 +741,13 @@ class DashboardUnitTest {
         assertTrue(slowCancelWithActivityMsg.message.contains("navegador", ignoreCase = true))
 
         val shaMismatch = com.example.launcher.classifyCredentialCancellation(
-            rawMessage = "28444: developer console is not set up correctly",
-            elapsedMs = 300L
+            rawMessage = "[16] Account reauth failed.",
+            elapsedMs = 300L,
+            appSha1 = "AA:BB:CC:DD"
         )
         assertTrue(shaMismatch.suggestBrowserFallback)
         assertTrue(shaMismatch.message.contains("SHA-1", ignoreCase = true))
+        assertTrue(shaMismatch.message.contains("AA:BB:CC:DD"))
 
         val genericFailure = com.example.launcher.classifyCredentialFailure(
             errorMessage = "No credentials available",

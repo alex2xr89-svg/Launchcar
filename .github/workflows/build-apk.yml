@@ -31,11 +31,23 @@ jobs:
       - name: Preparar keystore de depuración y archivos de entorno
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+          if [ ! -f debug.keystore ] && [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "debug.keystore restaurado desde GitHub Secret DEBUG_KEYSTORE_BASE64."
+          elif [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "debug.keystore restaurado desde debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::Falta debug.keystore.base64 y el secret DEBUG_KEYSTORE_BASE64. Se generará una firma temporal distinta (Google Sign-In fallará por SHA-1)."
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA1:' | awk '{print $2}')
+          EXPECTED_SHA1="62:B9:10:BF:AA:12:46:44:4B:5B:A4:A9:DE:2B:B7:CC:49:4C:D0:54"
+          echo "SHA-1 de firma de este APK: ${ACTUAL_SHA1}"
+          if [ -n "$ACTUAL_SHA1" ] && [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "::notice::Este APK usa el SHA-1 ${ACTUAL_SHA1}. Asegúrate de tenerlo agregado en Firebase Console (com.aistudio.velolauncher.kxzqvm) para que funcione Google Sign-In."
           fi
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
