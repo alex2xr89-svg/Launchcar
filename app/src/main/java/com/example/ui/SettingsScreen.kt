@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -776,6 +778,161 @@ fun SettingsScreen(
                     }
 
                     if (uiState.settings.companionRole != CompanionDeviceRole.OFF) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        val isCarRole = uiState.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER
+                        val hotspotBadgeText = when {
+                            bridge.isWifiConnected -> stringResource(R.string.link_hotspot_badge_connected)
+                            bridge.isLocalHotspotActive -> stringResource(R.string.link_hotspot_badge_active)
+                            !isCarRole && !bridge.wifiGatewayIp.isNullOrBlank() -> stringResource(R.string.link_hotspot_badge_wifi_ready)
+                            else -> stringResource(R.string.link_hotspot_badge_idle)
+                        }
+                        val hotspotBadgeHighlighted = bridge.isWifiConnected || bridge.isLocalHotspotActive ||
+                            (!isCarRole && !bridge.wifiGatewayIp.isNullOrBlank())
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp)
+                                .testTag("link_hotspot_card"),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WifiTethering,
+                                    contentDescription = null,
+                                    tint = if (hotspotBadgeHighlighted) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.link_hotspot_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    color = if (hotspotBadgeHighlighted) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("link_hotspot_status_badge")
+                                ) {
+                                    Text(
+                                        text = hotspotBadgeText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (hotspotBadgeHighlighted) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isCarRole) R.string.link_hotspot_car_desc
+                                    else R.string.link_hotspot_phone_desc
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val hotspotIpDetail = when {
+                                isCarRole && !bridge.localHotspotIp.isNullOrBlank() ->
+                                    stringResource(
+                                        R.string.link_hotspot_ip_format,
+                                        bridge.localHotspotIp,
+                                        CompanionBridgeRepository.WIFI_PORT
+                                    )
+                                !isCarRole && !bridge.wifiGatewayIp.isNullOrBlank() ->
+                                    stringResource(R.string.link_hotspot_gateway_format, bridge.wifiGatewayIp)
+                                else -> null
+                            }
+                            if (hotspotIpDetail != null) {
+                                Text(
+                                    text = hotspotIpDetail,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("link_hotspot_ip_detail")
+                                )
+                            }
+                            SimpleFlowRow(
+                                horizontalSpacing = 8.dp,
+                                verticalSpacing = 8.dp
+                            ) {
+                                if (isCarRole) {
+                                    FilledTonalButton(
+                                        onClick = { openHotspotSettings(context) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("link_open_hotspot_settings")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.WifiTethering,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = stringResource(R.string.link_hotspot_open_button))
+                                    }
+                                    OutlinedButton(
+                                        onClick = { openWifiSettings(context) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("link_open_wifi_settings")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Wifi,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = stringResource(R.string.link_wifi_open_button))
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = { openWifiSettings(context) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("link_open_wifi_settings")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Wifi,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = stringResource(R.string.link_wifi_connect_button))
+                                    }
+                                    OutlinedButton(
+                                        onClick = { openHotspotSettings(context) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("link_open_hotspot_settings")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.WifiTethering,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = stringResource(R.string.link_hotspot_open_button))
+                                    }
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.link_hotspot_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                         CloudLinkPanel(
                             role = uiState.settings.companionRole,
@@ -2800,5 +2957,39 @@ internal fun SimpleFlowRow(
                 y += rowHeight + vGap
             }
         }
+    }
+}
+
+private fun openHotspotSettings(context: Context) {
+    val candidates = listOf(
+        Intent().setComponent(
+            ComponentName("com.android.settings", "com.android.settings.TetherSettings")
+        ),
+        Intent("android.settings.TETHER_SETTINGS"),
+        Intent(Settings.ACTION_WIRELESS_SETTINGS),
+        Intent(Settings.ACTION_WIFI_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS)
+    )
+    for (intent in candidates) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            context.startActivity(intent)
+        }.isSuccess
+        if (launched) return
+    }
+}
+
+private fun openWifiSettings(context: Context) {
+    val candidates = listOf(
+        Intent(Settings.ACTION_WIFI_SETTINGS),
+        Intent(Settings.ACTION_WIRELESS_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS)
+    )
+    for (intent in candidates) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            context.startActivity(intent)
+        }.isSuccess
+        if (launched) return
     }
 }

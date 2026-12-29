@@ -133,6 +133,9 @@ data class CompanionBridgeUiState(
     val connectedPeerName: String? = null,
     val localBluetoothName: String? = null,
     val localIpAddresses: List<String> = emptyList(),
+    val isLocalHotspotActive: Boolean = false,
+    val localHotspotIp: String? = null,
+    val wifiGatewayIp: String? = null,
     val discoveredCarHost: String? = null,
     val pairedBluetoothDevices: List<PairedBluetoothDeviceInfo> = emptyList(),
     val lastWifiError: String? = null,
@@ -165,10 +168,15 @@ class CompanionBridgeRepository(private val context: Context) {
             return h.isEmpty() || h.startsWith("127.") || h == "::1" || h == "localhost" || h in localIps
         }
 
+        internal fun isHotspotInterfaceName(interfaceName: String): Boolean {
+            val name = interfaceName.lowercase()
+            return name.startsWith("ap") || name.startsWith("softap") || name.startsWith("swlan")
+        }
+
         internal fun rankIpv4Interface(interfaceName: String, ip: String): Int {
             val name = interfaceName.lowercase()
             val ifaceScore = when {
-                name.startsWith("ap") || name.startsWith("softap") || name.startsWith("swlan") -> 0
+                isHotspotInterfaceName(name) -> 0
                 name.startsWith("wlan") || name.startsWith("wifi") -> 1
                 name.startsWith("p2p") || name.startsWith("rndis") || name.startsWith("usb") -> 2
                 name.startsWith("eth") -> 3
@@ -419,6 +427,8 @@ class CompanionBridgeRepository(private val context: Context) {
             emptyList()
         }
         val ips = readLocalIpv4Addresses()
+        val hotspotIp = readLocalHotspotIp()
+        val gatewayIp = findWifiGatewayWithNetwork()?.second
         _bridgeState.update {
             it.copy(
                 hasBluetoothPermission = btPerm,
@@ -426,7 +436,10 @@ class CompanionBridgeRepository(private val context: Context) {
                 isBluetoothServerListening = if (btPerm && btEnabled) it.isBluetoothServerListening else false,
                 localBluetoothName = localBtName,
                 pairedBluetoothDevices = paired,
-                localIpAddresses = ips
+                localIpAddresses = ips,
+                isLocalHotspotActive = hotspotIp != null,
+                localHotspotIp = hotspotIp,
+                wifiGatewayIp = gatewayIp
             )
         }
     }
@@ -1640,6 +1653,21 @@ class CompanionBridgeRepository(private val context: Context) {
                 .distinct()
                 .take(3)
         }.getOrDefault(emptyList())
+    }
+
+    private fun readLocalHotspotIp(): String? {
+        return runCatching {
+            NetworkInterface.getNetworkInterfaces()
+                ?.toList()
+                .orEmpty()
+                .filter { it.isUp && !it.isLoopback && isHotspotInterfaceName(it.name.orEmpty()) }
+                .flatMap { iface ->
+                    iface.inetAddresses.toList()
+                        .filterIsInstance<Inet4Address>()
+                        .mapNotNull { it.hostAddress }
+                }
+                .firstOrNull { isPrivateLanIpv4(it) }
+        }.getOrNull()
     }
 
     private fun readWifiGatewayIpv4(): String? = findWifiGatewayWithNetwork()?.second
