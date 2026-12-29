@@ -287,6 +287,9 @@ class CompanionBridgeRepository(private val context: Context) {
                 if (wifiServerJob?.isActive != true) {
                     startWifiReceiver()
                 }
+                if (!_bridgeState.value.isWifiConnected) {
+                    startWifiClientLoop()
+                }
             }
             ensureMissingTransports()
         }
@@ -807,9 +810,10 @@ class CompanionBridgeRepository(private val context: Context) {
                     delay(2000L)
                     continue
                 }
+                val wifiGatewayInfo = findWifiGatewayWithNetwork()
                 val rawTarget = targetWifiHost
                     .ifBlank { _bridgeState.value.discoveredCarHost.orEmpty() }
-                    .ifBlank { readWifiGatewayIpv4().orEmpty() }
+                    .ifBlank { wifiGatewayInfo?.second.orEmpty() }
                 val target = parseHostAndPort(rawTarget, WIFI_PORT)
                 if (target == null) {
                     delay(1500L)
@@ -820,9 +824,16 @@ class CompanionBridgeRepository(private val context: Context) {
                     delay(2000L)
                     continue
                 }
+                // Bind private LAN/hotspot connections directly to the Wi-Fi network
+                // so Android keeps 4G/5G mobile data active for Spotify/WhatsApp/Maps
+                // (just like Wireless Android Auto) while routing Velo Link over Wi-Fi.
+                val wifiNetwork = if (isPrivateLanIpv4(host)) wifiGatewayInfo?.first else null
                 var socket: Socket? = null
                 try {
-                    socket = Socket().apply {
+                    socket = runCatching {
+                        wifiNetwork?.socketFactory?.createSocket()
+                    }.getOrNull() ?: Socket()
+                    socket.apply {
                         tcpNoDelay = true
                         keepAlive = true
                     }
