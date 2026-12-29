@@ -93,6 +93,7 @@ data class LauncherSettingsState(
     val companionWifiHost: String = "",
     val companionBtAddress: String = "",
     val companionCloudPin: String = "",
+    val companionHotspotSsid: String = "",
     val gpsSourceMode: GpsSourceMode = GpsSourceMode.PHONE_PRIORITY,
     val assistantName: String = WakeWordMatcher.DEFAULT_NAME,
     val assistantWakeWordEnabled: Boolean = false,
@@ -214,6 +215,7 @@ class LauncherPreferences(private val context: Context) {
         val COMPANION_WIFI_HOST = stringPreferencesKey("companion_wifi_host")
         val COMPANION_BT_ADDRESS = stringPreferencesKey("companion_bt_address")
         val COMPANION_CLOUD_PIN = stringPreferencesKey("companion_cloud_pin")
+        val COMPANION_HOTSPOT_SSID = stringPreferencesKey("companion_hotspot_ssid")
         val GPS_SOURCE_MODE = stringPreferencesKey("gps_source_mode")
         val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
         val ASSISTANT_WAKE_WORD_ENABLED = booleanPreferencesKey("assistant_wake_word_enabled")
@@ -482,6 +484,7 @@ class LauncherPreferences(private val context: Context) {
             companionWifiHost = prefs[Keys.COMPANION_WIFI_HOST].orEmpty(),
             companionBtAddress = prefs[Keys.COMPANION_BT_ADDRESS].orEmpty(),
             companionCloudPin = prefs[Keys.COMPANION_CLOUD_PIN].orEmpty(),
+            companionHotspotSsid = prefs[Keys.COMPANION_HOTSPOT_SSID].orEmpty(),
             gpsSourceMode = GpsSourceMode.fromKey(prefs[Keys.GPS_SOURCE_MODE]),
             assistantName = WakeWordMatcher.sanitizeName(prefs[Keys.ASSISTANT_NAME].orEmpty()),
             assistantWakeWordEnabled = prefs[Keys.ASSISTANT_WAKE_WORD_ENABLED] ?: false,
@@ -909,6 +912,10 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setCompanionCloudPin(pin: String) {
         context.veloDataStore.edit { it[Keys.COMPANION_CLOUD_PIN] = CloudLinkValidator.sanitizePinInput(pin) }
+    }
+
+    suspend fun setCompanionHotspotSsid(ssid: String) {
+        context.veloDataStore.edit { it[Keys.COMPANION_HOTSPOT_SSID] = ssid.trim() }
     }
 
     suspend fun setGpsSourceMode(mode: GpsSourceMode) {

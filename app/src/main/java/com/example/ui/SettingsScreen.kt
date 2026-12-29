@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.outlined.WifiTethering
@@ -103,11 +104,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.delay
 import com.example.R
 import com.example.launcher.AppEntry
@@ -118,6 +123,7 @@ import com.example.launcher.CompanionBridgeRepository
 import com.example.launcher.CompanionDeviceRole
 import com.example.launcher.EqualizerPreset
 import com.example.launcher.GpsSourceMode
+import com.example.launcher.PeerWifiState
 import com.example.launcher.LauncherSettingsState
 import com.example.launcher.LauncherUiState
 import com.example.launcher.OdometerBackgroundStyle
@@ -163,6 +169,9 @@ fun SettingsScreen(
     onSetGpsSourceMode: (GpsSourceMode) -> Unit,
     onRefreshCompanionBridge: () -> Unit,
     onRetryCompanionBridge: () -> Unit = onRefreshCompanionBridge,
+    savedHotspotPassphrase: String = "",
+    onConnectPeerHotspot: (ssid: String, passphrase: String) -> Unit = { _, _ -> },
+    onDisconnectPeerHotspot: () -> Unit = {},
     cloudLink: com.example.launcher.CloudLinkUiState = com.example.launcher.CloudLinkUiState(),
     onGoogleAuthSuccess: () -> Unit = {},
     onBeforeGoogleSignOut: suspend () -> Unit = {},
@@ -216,6 +225,13 @@ fun SettingsScreen(
     var wifiIpDraft by remember(uiState.settings.companionWifiHost) {
         mutableStateOf(uiState.settings.companionWifiHost)
     }
+    var peerSsidDraft by remember(uiState.settings.companionHotspotSsid) {
+        mutableStateOf(uiState.settings.companionHotspotSsid)
+    }
+    var peerPassDraft by remember(savedHotspotPassphrase) {
+        mutableStateOf(savedHotspotPassphrase)
+    }
+    var showPeerPassword by remember { mutableStateOf(false) }
     var assistantNameDraft by remember(uiState.settings.assistantName) {
         mutableStateOf(uiState.settings.assistantName)
     }
@@ -782,12 +798,16 @@ fun SettingsScreen(
                         val isCarRole = uiState.settings.companionRole == CompanionDeviceRole.CAR_RECEIVER
                         val hotspotBadgeText = when {
                             bridge.isWifiConnected -> stringResource(R.string.link_hotspot_badge_connected)
+                            !isCarRole && bridge.peerWifiState == PeerWifiState.CONNECTED -> stringResource(R.string.link_peer_wifi_badge_connected)
+                            !isCarRole && bridge.peerWifiState == PeerWifiState.CONNECTING -> stringResource(R.string.link_peer_wifi_badge_connecting)
                             bridge.isLocalHotspotActive -> stringResource(R.string.link_hotspot_badge_active)
                             !isCarRole && !bridge.wifiGatewayIp.isNullOrBlank() -> stringResource(R.string.link_hotspot_badge_wifi_ready)
                             else -> stringResource(R.string.link_hotspot_badge_idle)
                         }
                         val hotspotBadgeHighlighted = bridge.isWifiConnected || bridge.isLocalHotspotActive ||
-                            (!isCarRole && !bridge.wifiGatewayIp.isNullOrBlank())
+                            (!isCarRole && (bridge.peerWifiState == PeerWifiState.CONNECTED ||
+                                bridge.peerWifiState == PeerWifiState.CONNECTING ||
+                                !bridge.wifiGatewayIp.isNullOrBlank()))
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -863,11 +883,11 @@ fun SettingsScreen(
                                     modifier = Modifier.testTag("link_hotspot_ip_detail")
                                 )
                             }
-                            SimpleFlowRow(
-                                horizontalSpacing = 8.dp,
-                                verticalSpacing = 8.dp
-                            ) {
-                                if (isCarRole) {
+                            if (isCarRole) {
+                                SimpleFlowRow(
+                                    horizontalSpacing = 8.dp,
+                                    verticalSpacing = 8.dp
+                                ) {
                                     FilledTonalButton(
                                         onClick = { openHotspotSettings(context) },
                                         modifier = Modifier
@@ -896,34 +916,143 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(text = stringResource(R.string.link_wifi_open_button))
                                     }
-                                } else {
-                                    FilledTonalButton(
-                                        onClick = { openWifiSettings(context) },
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = peerSsidDraft,
+                                        onValueChange = { peerSsidDraft = it },
+                                        label = { Text(text = stringResource(R.string.link_peer_wifi_ssid_label)) },
+                                        placeholder = { Text(text = stringResource(R.string.link_peer_wifi_ssid_hint)) },
+                                        singleLine = true,
                                         modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("link_open_wifi_settings")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Wifi,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
+                                            .fillMaxWidth()
+                                            .testTag("link_peer_wifi_ssid_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = peerPassDraft,
+                                        onValueChange = { peerPassDraft = it },
+                                        label = { Text(text = stringResource(R.string.link_peer_wifi_pass_label)) },
+                                        singleLine = true,
+                                        visualTransformation = if (showPeerPassword) {
+                                            VisualTransformation.None
+                                        } else {
+                                            PasswordVisualTransformation()
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = { showPeerPassword = !showPeerPassword },
+                                                modifier = Modifier.testTag("link_peer_wifi_toggle_pass")
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (showPeerPassword) {
+                                                        Icons.Outlined.VisibilityOff
+                                                    } else {
+                                                        Icons.Outlined.Visibility
+                                                    },
+                                                    contentDescription = stringResource(
+                                                        if (showPeerPassword) R.string.link_peer_wifi_hide_pass_cd
+                                                        else R.string.link_peer_wifi_show_pass_cd
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("link_peer_wifi_pass_input")
+                                    )
+                                    if (!bridge.peerWifiMessage.isNullOrBlank()) {
+                                        Text(
+                                            text = bridge.peerWifiMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = when (bridge.peerWifiState) {
+                                                PeerWifiState.UNAVAILABLE, PeerWifiState.UNSUPPORTED ->
+                                                    MaterialTheme.colorScheme.error
+                                                PeerWifiState.CONNECTED ->
+                                                    MaterialTheme.colorScheme.primary
+                                                else ->
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.testTag("link_peer_wifi_status")
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = stringResource(R.string.link_wifi_connect_button))
                                     }
-                                    OutlinedButton(
-                                        onClick = { openHotspotSettings(context) },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("link_open_hotspot_settings")
+                                    SimpleFlowRow(
+                                        horizontalSpacing = 8.dp,
+                                        verticalSpacing = 8.dp
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.WifiTethering,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = stringResource(R.string.link_hotspot_open_button))
+                                        if (bridge.peerWifiState == PeerWifiState.CONNECTING ||
+                                            bridge.peerWifiState == PeerWifiState.CONNECTED
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = onDisconnectPeerHotspot,
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("link_peer_wifi_disconnect_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.WifiOff,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = stringResource(
+                                                        if (bridge.peerWifiState == PeerWifiState.CONNECTING) {
+                                                            R.string.link_peer_wifi_connecting_button
+                                                        } else {
+                                                            R.string.link_peer_wifi_disconnect_button
+                                                        }
+                                                    )
+                                                )
+                                            }
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = { onConnectPeerHotspot(peerSsidDraft, peerPassDraft) },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("link_peer_wifi_connect_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.WifiTethering,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = stringResource(R.string.link_peer_wifi_connect_button))
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { openWifiSettings(context) },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("link_open_wifi_settings")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Wifi,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = stringResource(R.string.link_wifi_connect_button))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { openHotspotSettings(context) },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("link_open_hotspot_settings")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.WifiTethering,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = stringResource(R.string.link_hotspot_open_button))
+                                        }
                                     }
                                 }
                             }

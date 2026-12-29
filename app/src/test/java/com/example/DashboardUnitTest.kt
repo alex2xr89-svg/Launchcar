@@ -669,6 +669,17 @@ class DashboardUnitTest {
         assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("10.234.31.31", listOf("10.234.31.31")))
         assertTrue(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("::1", emptyList()))
         assertFalse(com.example.launcher.CompanionBridgeRepository.isSelfOrLoopbackHost("10.234.31.31", listOf("10.234.31.84")))
+
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("ap0"))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("swlan0"))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("softap0"))
+        assertFalse(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("wlan0"))
+        assertFalse(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("rmnet0"))
+
+        assertEquals("192.168.43.1", com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("192.168.43.128"))
+        assertEquals("10.0.0.1", com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("10.0.0.42"))
+        assertNull(com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("192.168.43.1"))
+        assertNull(com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("8.8.8.8"))
     }
 
     @Test

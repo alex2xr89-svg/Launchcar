@@ -180,6 +180,7 @@ private fun VeloLauncherRoot(
     val cloudLinkState by viewModel.cloudLinkState.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val driverProfilesState by viewModel.driverProfilesState.collectAsStateWithLifecycle()
+    val savedHotspotPassphrase by viewModel.savedHotspotPassphrase.collectAsStateWithLifecycle()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
@@ -560,6 +561,9 @@ private fun VeloLauncherRoot(
                     onSetGpsSourceMode = viewModel::setGpsSourceMode,
                     onRefreshCompanionBridge = viewModel::refreshCompanionBridge,
                     onRetryCompanionBridge = viewModel::retryCompanionBridge,
+                    savedHotspotPassphrase = savedHotspotPassphrase,
+                    onConnectPeerHotspot = viewModel::connectToPeerHotspot,
+                    onDisconnectPeerHotspot = viewModel::disconnectPeerHotspot,
                     cloudLink = cloudLinkState,
                     onGoogleAuthSuccess = viewModel::onGoogleAuthSuccess,
                     onBeforeGoogleSignOut = viewModel::prepareCloudSignOut,

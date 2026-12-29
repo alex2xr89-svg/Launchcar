@@ -26,6 +26,7 @@ import com.example.ui.theme.LauncherBackgroundStyle
 import com.example.ui.theme.LauncherThemeMode
 import com.example.ui.theme.MusicVisualizerStyle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
@@ -96,6 +97,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val photoRepository = PhotoRepository(appContext)
     private val driverProfileRepository = DriverProfileRepository(appContext)
     private val companionBridgeRepository = CompanionBridgeRepository(appContext)
+    private val localCredentialVault = LocalCredentialVault(appContext)
+    private val _savedHotspotPassphrase = MutableStateFlow("")
+    val savedHotspotPassphrase: StateFlow<String> = _savedHotspotPassphrase.asStateFlow()
     private val preferences = LauncherPreferences(appContext)
     private val _driverProfilesState = MutableStateFlow(DriverProfilesState())
     val driverProfilesState: StateFlow<DriverProfilesState> = _driverProfilesState.asStateFlow()
@@ -289,6 +293,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (!profilesInitialized || isSwitchingProfile) return@collect
                 scheduleSaveActiveProfile(settings)
             }
+        }
+
+        // Load encrypted peer hotspot passphrase once off the main thread
+        viewModelScope.launch(Dispatchers.IO) {
+            _savedHotspotPassphrase.value = localCredentialVault.loadHotspotPassphrase()
         }
 
         // Configure & react to companion bridge settings (Car Receiver vs Phone Transmitter)
@@ -2098,6 +2107,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.setGpsSourceMode(mode)
         }
+    }
+
+    fun connectToPeerHotspot(ssid: String, passphrase: String) {
+        val cleanSsid = ssid.trim()
+        val cleanPass = passphrase
+        viewModelScope.launch(Dispatchers.IO) {
+            if (cleanSsid.isNotBlank()) {
+                preferences.setCompanionHotspotSsid(cleanSsid)
+            }
+            if (cleanPass.isEmpty() || cleanPass.length >= 8) {
+                localCredentialVault.saveHotspotPassphrase(cleanPass)
+                _savedHotspotPassphrase.value = cleanPass
+            }
+            companionBridgeRepository.connectToPeerHotspot(cleanSsid, cleanPass)
+        }
+    }
+
+    fun disconnectPeerHotspot() {
+        companionBridgeRepository.disconnectPeerHotspot()
     }
 
     fun refreshCompanionBridge() {

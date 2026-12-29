@@ -20,6 +20,7 @@ import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
@@ -76,6 +77,14 @@ enum class GpsSourceMode(val key: String) {
         fun fromKey(key: String?): GpsSourceMode =
             entries.firstOrNull { it.key == key } ?: PHONE_PRIORITY
     }
+}
+
+enum class PeerWifiState {
+    IDLE,
+    CONNECTING,
+    CONNECTED,
+    UNAVAILABLE,
+    UNSUPPORTED
 }
 
 data class PairedBluetoothDeviceInfo(
@@ -136,6 +145,9 @@ data class CompanionBridgeUiState(
     val isLocalHotspotActive: Boolean = false,
     val localHotspotIp: String? = null,
     val wifiGatewayIp: String? = null,
+    val peerWifiState: PeerWifiState = PeerWifiState.IDLE,
+    val peerWifiSsid: String? = null,
+    val peerWifiMessage: String? = null,
     val discoveredCarHost: String? = null,
     val pairedBluetoothDevices: List<PairedBluetoothDeviceInfo> = emptyList(),
     val lastWifiError: String? = null,
@@ -227,6 +239,15 @@ class CompanionBridgeRepository(private val context: Context) {
             return nums[0] == 10 ||
                 (nums[0] == 192 && nums[1] == 168) ||
                 (nums[0] == 172 && nums[1] in 16..31)
+        }
+
+        internal fun inferGatewayFromLocalIp(ip: String): String? {
+            if (!isPrivateLanIpv4(ip)) return null
+            val parts = ip.trim().split('.')
+            if (parts.size != 4) return null
+            val last = parts[3].toIntOrNull() ?: return null
+            if (last == 1) return null
+            return "${parts[0]}.${parts[1]}.${parts[2]}.1"
         }
     }
 
@@ -339,6 +360,9 @@ class CompanionBridgeRepository(private val context: Context) {
     private var nsdRetryJob: Job? = null
     @Volatile
     private var confirmedHotspotGateway: String? = null
+    @Volatile
+    private var peerWifiNetwork: Network? = null
+    private var peerWifiCallback: ConnectivityManager.NetworkCallback? = null
 
     private var wifiServerSocket: ServerSocket? = null
     private var btServerSocket: BluetoothServerSocket? = null
@@ -470,6 +494,9 @@ class CompanionBridgeRepository(private val context: Context) {
         }
 
         stopAllTransports()
+        if (role != CompanionDeviceRole.PHONE_TRANSMITTER) {
+            disconnectPeerHotspot()
+        }
         _bridgeState.update {
             it.copy(
                 role = role,
@@ -1670,19 +1697,185 @@ class CompanionBridgeRepository(private val context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Connects to the car stereo's Wi-Fi hotspot exclusively for Velo Link using
+     * WifiNetworkSpecifier (Android 10+ / API 29+) without NET_CAPABILITY_INTERNET.
+     * Deliberately does NOT call bindProcessToNetwork(), so Android keeps 4G/5G
+     * mobile data active as the default route for Spotify, WhatsApp, Maps, Chrome,
+     * and Firebase Cloud Link while Velo Link routes its TCP socket over peerWifiNetwork.
+     */
+    fun connectToPeerHotspot(ssid: String, passphrase: String) {
+        val cleanSsid = ssid.trim()
+        val cleanPass = passphrase
+        if (cleanSsid.isBlank()) {
+            _bridgeState.update {
+                it.copy(
+                    peerWifiState = PeerWifiState.UNAVAILABLE,
+                    peerWifiMessage = "Escribe el nombre (SSID) del hotspot del estéreo."
+                )
+            }
+            return
+        }
+        if (cleanPass.isNotEmpty() && cleanPass.length < 8) {
+            _bridgeState.update {
+                it.copy(
+                    peerWifiState = PeerWifiState.UNAVAILABLE,
+                    peerWifiMessage = "La contraseña WPA2 debe tener al menos 8 caracteres (o déjala vacía si la red es abierta)."
+                )
+            }
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            _bridgeState.update {
+                it.copy(
+                    peerWifiState = PeerWifiState.UNSUPPORTED,
+                    peerWifiSsid = cleanSsid,
+                    peerWifiMessage = "La conexión directa sin cortar datos requiere Android 10 o superior."
+                )
+            }
+            return
+        }
+        val cm = connectivityManager ?: run {
+            _bridgeState.update {
+                it.copy(
+                    peerWifiState = PeerWifiState.UNAVAILABLE,
+                    peerWifiMessage = "No se pudo acceder al administrador de red de Android."
+                )
+            }
+            return
+        }
+
+        disconnectPeerHotspot(updateState = false)
+
+        val specifierBuilder = WifiNetworkSpecifier.Builder().setSsid(cleanSsid)
+        if (cleanPass.isNotEmpty()) {
+            specifierBuilder.setWpa2Passphrase(cleanPass)
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(specifierBuilder.build())
+            .build()
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (peerWifiCallback !== this) return
+                peerWifiNetwork = network
+                val gateway = findWifiGatewayWithNetwork()?.second
+                _bridgeState.update {
+                    it.copy(
+                        peerWifiState = PeerWifiState.CONNECTED,
+                        peerWifiSsid = cleanSsid,
+                        peerWifiMessage = "Conectado sin cortar tus datos 4G/5G.",
+                        wifiGatewayIp = gateway ?: it.wifiGatewayIp,
+                        lastWifiError = null
+                    )
+                }
+                if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isWifiConnected) {
+                    startWifiClientLoop()
+                }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (peerWifiCallback !== this) return
+                peerWifiNetwork = network
+                val gateway = findWifiGatewayWithNetwork()?.second
+                if (!gateway.isNullOrBlank()) {
+                    _bridgeState.update { it.copy(wifiGatewayIp = gateway) }
+                }
+                if (currentRole == CompanionDeviceRole.PHONE_TRANSMITTER && !_bridgeState.value.isWifiConnected) {
+                    startWifiClientLoop()
+                }
+            }
+
+            override fun onUnavailable() {
+                if (peerWifiCallback !== this) return
+                peerWifiNetwork = null
+                peerWifiCallback = null
+                _bridgeState.update {
+                    it.copy(
+                        peerWifiState = PeerWifiState.UNAVAILABLE,
+                        peerWifiSsid = cleanSsid,
+                        peerWifiMessage = "No se pudo conectar o se canceló. Revisa que el hotspot esté encendido en 2.4 GHz + WPA2."
+                    )
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (peerWifiNetwork == network) {
+                    peerWifiNetwork = null
+                }
+                if (peerWifiCallback !== this) return
+                _bridgeState.update {
+                    it.copy(
+                        peerWifiState = PeerWifiState.IDLE,
+                        peerWifiSsid = cleanSsid,
+                        peerWifiMessage = "Se perdió la conexión con el hotspot del estéreo."
+                    )
+                }
+            }
+        }
+
+        peerWifiCallback = callback
+        _bridgeState.update {
+            it.copy(
+                peerWifiState = PeerWifiState.CONNECTING,
+                peerWifiSsid = cleanSsid,
+                peerWifiMessage = "Acepta la conexión en la ventana de Android…"
+            )
+        }
+        val requested = runCatching {
+            cm.requestNetwork(request, callback, 30_000)
+        }
+        if (requested.isFailure) {
+            peerWifiCallback = null
+            peerWifiNetwork = null
+            val msg = requested.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "No se pudo solicitar la conexión Wi-Fi directa."
+            _bridgeState.update {
+                it.copy(
+                    peerWifiState = PeerWifiState.UNAVAILABLE,
+                    peerWifiSsid = cleanSsid,
+                    peerWifiMessage = msg
+                )
+            }
+        }
+    }
+
+    fun disconnectPeerHotspot(updateState: Boolean = true) {
+        val cb = peerWifiCallback
+        peerWifiCallback = null
+        peerWifiNetwork = null
+        if (cb != null) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
+        }
+        if (updateState) {
+            _bridgeState.update {
+                it.copy(
+                    peerWifiState = PeerWifiState.IDLE,
+                    peerWifiMessage = null
+                )
+            }
+        }
+    }
+
     private fun readWifiGatewayIpv4(): String? = findWifiGatewayWithNetwork()?.second
 
     private fun findWifiGatewayWithNetwork(): Pair<Network?, String>? {
         return runCatching {
             val cm = connectivityManager ?: return@runCatching null
             val candidates = buildList {
-                cm.activeNetwork?.let { add(it) }
+                peerWifiNetwork?.let { add(it) }
+                cm.activeNetwork?.let { if (it !in this) add(it) }
                 cm.allNetworks.forEach { if (it !in this) add(it) }
             }
             val ownIps = readLocalIpv4Addresses()
             for (network in candidates) {
-                val caps = cm.getNetworkCapabilities(network) ?: continue
-                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                val isPeer = peerWifiNetwork != null && network == peerWifiNetwork
+                if (!isPeer) {
+                    val caps = cm.getNetworkCapabilities(network) ?: continue
+                    if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                }
                 val linkProps = cm.getLinkProperties(network) ?: continue
                 val dhcpIp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     linkProps.dhcpServerAddress?.hostAddress
@@ -1690,13 +1883,28 @@ class CompanionBridgeRepository(private val context: Context) {
                 } else {
                     null
                 }
-                val routeGateway = linkProps.routes
+                val defaultRouteGateway = linkProps.routes
                     .firstOrNull { route ->
                         route.isDefaultRoute && route.gateway is Inet4Address
                     }
                     ?.gateway?.hostAddress
                     ?.takeIf { isPrivateLanIpv4(it) && it !in ownIps }
-                val targetIp = dhcpIp ?: routeGateway
+                val anyPrivateRouteGateway = linkProps.routes
+                    .firstOrNull { route ->
+                        route.gateway is Inet4Address &&
+                            route.gateway?.hostAddress?.let { isPrivateLanIpv4(it) && it !in ownIps } == true
+                    }
+                    ?.gateway?.hostAddress
+                val peerInferredGateway = if (isPeer) {
+                    linkProps.linkAddresses
+                        .mapNotNull { it.address as? Inet4Address }
+                        .mapNotNull { it.hostAddress }
+                        .firstNotNullOfOrNull { inferGatewayFromLocalIp(it) }
+                        ?.takeIf { it !in ownIps }
+                } else {
+                    null
+                }
+                val targetIp = dhcpIp ?: defaultRouteGateway ?: anyPrivateRouteGateway ?: peerInferredGateway
                 if (!targetIp.isNullOrBlank()) {
                     return@runCatching network to targetIp
                 }
@@ -1707,6 +1915,7 @@ class CompanionBridgeRepository(private val context: Context) {
 
     fun release() {
         currentRole = CompanionDeviceRole.OFF
+        disconnectPeerHotspot(updateState = false)
         unregisterSystemMonitors()
         stopAllTransports()
         scope.cancel()
