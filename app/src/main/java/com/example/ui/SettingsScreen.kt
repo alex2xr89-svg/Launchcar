@@ -865,12 +865,19 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             val hotspotIpDetail = when {
-                                isCarRole && !bridge.localHotspotIp.isNullOrBlank() ->
-                                    stringResource(
-                                        R.string.link_hotspot_ip_format,
-                                        bridge.localHotspotIp,
-                                        CompanionBridgeRepository.WIFI_PORT
-                                    )
+                                isCarRole -> {
+                                    val ip = bridge.localHotspotIp ?: bridge.localIpAddresses.firstOrNull()
+                                    val serverState = when {
+                                        bridge.isWifiConnected -> "Conectado"
+                                        bridge.isWifiServerListening -> "TCP ${CompanionBridgeRepository.WIFI_PORT}: Escuchando"
+                                        else -> "TCP ${CompanionBridgeRepository.WIFI_PORT}: Esperando"
+                                    }
+                                    if (!ip.isNullOrBlank()) {
+                                        "${stringResource(R.string.link_hotspot_ip_format, ip, CompanionBridgeRepository.WIFI_PORT)} · $serverState"
+                                    } else {
+                                        serverState
+                                    }
+                                }
                                 !isCarRole && !bridge.wifiGatewayIp.isNullOrBlank() ->
                                     stringResource(R.string.link_hotspot_gateway_format, bridge.wifiGatewayIp)
                                 else -> null
@@ -879,7 +886,11 @@ fun SettingsScreen(
                                 Text(
                                     text = hotspotIpDetail,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = if (isCarRole && !bridge.isWifiServerListening && !bridge.isWifiConnected) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
                                     modifier = Modifier.testTag("link_hotspot_ip_detail")
                                 )
                             }

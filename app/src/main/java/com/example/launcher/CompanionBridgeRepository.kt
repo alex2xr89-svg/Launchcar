@@ -48,6 +48,7 @@ import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -620,7 +621,12 @@ class CompanionBridgeRepository(private val context: Context) {
                     if (!isActive || currentRole == CompanionDeviceRole.OFF) break
                     val created = ServerSocket().apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(WIFI_PORT))
+                        val ipv4Any = runCatching { InetAddress.getByName("0.0.0.0") }.getOrNull()
+                        if (ipv4Any != null) {
+                            bind(InetSocketAddress(ipv4Any, WIFI_PORT))
+                        } else {
+                            bind(InetSocketAddress(WIFI_PORT))
+                        }
                     }
                     val keepSocket = synchronized(serverSocketLock) {
                         if (!isActive || currentRole == CompanionDeviceRole.OFF) {
@@ -873,6 +879,9 @@ class CompanionBridgeRepository(private val context: Context) {
                     socket = runCatching {
                         wifiNetwork?.socketFactory?.createSocket()
                     }.getOrNull() ?: Socket()
+                    if (wifiNetwork != null) {
+                        runCatching { wifiNetwork.bindSocket(socket) }
+                    }
                     socket.apply {
                         tcpNoDelay = true
                         keepAlive = true
@@ -929,6 +938,9 @@ class CompanionBridgeRepository(private val context: Context) {
                     socket = runCatching {
                         wifiNetwork?.socketFactory?.createSocket()
                     }.getOrNull() ?: Socket()
+                    if (wifiNetwork != null) {
+                        runCatching { wifiNetwork.bindSocket(socket) }
+                    }
                     socket.apply {
                         tcpNoDelay = true
                         keepAlive = true
