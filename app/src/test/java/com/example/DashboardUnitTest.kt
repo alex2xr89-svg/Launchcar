@@ -680,6 +680,19 @@ class DashboardUnitTest {
         assertEquals("10.0.0.1", com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("10.0.0.42"))
         assertNull(com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("192.168.43.1"))
         assertNull(com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("8.8.8.8"))
+
+        val candidates = com.example.launcher.CompanionBridgeRepository.buildHotspotSubnetCandidates(
+            hotspotIp = "192.168.43.1",
+            preferredClientIp = "192.168.43.179"
+        )
+        assertEquals("192.168.43.179", candidates.first())
+        assertFalse(candidates.contains("192.168.43.1"))
+        assertEquals(253, candidates.size)
+        assertTrue(com.example.launcher.CompanionBridgeRepository.buildHotspotSubnetCandidates("8.8.8.8").isEmpty())
+
+        assertEquals(47471, com.example.launcher.CompanionBridgeRepository.parseHotspotBeaconPort("{\"t\":\"velo_hello\"}"))
+        assertEquals(48000, com.example.launcher.CompanionBridgeRepository.parseHotspotBeaconPort("{\"t\":\"velo_hello\",\"port\":48000}"))
+        assertEquals(47471, com.example.launcher.CompanionBridgeRepository.parseHotspotBeaconPort("{\"t\":\"velo_hello\",\"port\":99999}"))
     }
 
     @Test
