@@ -151,6 +151,7 @@ data class CompanionBridgeUiState(
     val isLocalHotspotActive: Boolean = false,
     val localHotspotIp: String? = null,
     val wifiGatewayIp: String? = null,
+    val hotspotDiagStatus: String? = null,
     val peerWifiState: PeerWifiState = PeerWifiState.IDLE,
     val peerWifiSsid: String? = null,
     val peerWifiMessage: String? = null,
@@ -189,7 +190,27 @@ class CompanionBridgeRepository(private val context: Context) {
 
         internal fun isHotspotInterfaceName(interfaceName: String): Boolean {
             val name = interfaceName.lowercase()
-            return name.startsWith("ap") || name.startsWith("softap") || name.startsWith("swlan")
+            return name.startsWith("ap") ||
+                name.startsWith("softap") ||
+                name.startsWith("swlan") ||
+                name.startsWith("uap") ||
+                name.startsWith("p2p")
+        }
+
+        internal fun pickLocalHotspotCandidateIp(interfaceIps: List<Pair<String, String>>): String? {
+            val explicit = interfaceIps.firstOrNull { (name, ip) ->
+                isHotspotInterfaceName(name) && isPrivateLanIpv4(ip)
+            }?.second
+            if (explicit != null) return explicit
+
+            // Fallback for Android car head units whose SoftAP uses wlan0/wlan1/etc.
+            // with the standard gateway address ending in ".1".
+            return interfaceIps.firstOrNull { (name, ip) ->
+                val lower = name.lowercase()
+                val excluded = lower.startsWith("rmnet") || lower.startsWith("ccmni") ||
+                    lower.startsWith("tun") || lower.startsWith("ppp") || lower.startsWith("lo")
+                !excluded && isPrivateLanIpv4(ip) && ip.endsWith(".1")
+            }?.second
         }
 
         internal fun rankIpv4Interface(interfaceName: String, ip: String): Int {
@@ -981,6 +1002,10 @@ class CompanionBridgeRepository(private val context: Context) {
                         bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), HOTSPOT_BEACON_PORT))
                     }
                     hotspotBeaconSocket = udp
+                    _bridgeState.update {
+                        if (it.isWifiConnected) it
+                        else it.copy(hotspotDiagStatus = "Escuchando baliza UDP $HOTSPOT_BEACON_PORT")
+                    }
                     val buf = ByteArray(512)
                     while (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
                         val packet = DatagramPacket(buf, buf.size)
@@ -993,9 +1018,13 @@ class CompanionBridgeRepository(private val context: Context) {
                         val port = parseHotspotBeaconPort(payload, WIFI_PORT)
                         lastHotspotClientIp = senderIp
                         Log.d(TAG, "Received hotspot beacon from $senderIp:$port")
+                        _bridgeState.update {
+                            if (it.isWifiConnected) it
+                            else it.copy(hotspotDiagStatus = "Baliza de $senderIp:$port → conectando…")
+                        }
                         if (!_bridgeState.value.isWifiConnected) {
                             launch {
-                                tryConnectReverseToPeer(senderIp, port, timeoutMs = 2000, wifiNetwork = null)
+                                tryConnectReverseToPeer(senderIp, port, timeoutMs = 2500, wifiNetwork = null)
                             }
                         }
                     }
@@ -1003,7 +1032,12 @@ class CompanionBridgeRepository(private val context: Context) {
                     throw e
                 } catch (e: Exception) {
                     if (isActive && currentRole == CompanionDeviceRole.CAR_RECEIVER) {
-                        Log.d(TAG, "UDP beacon listener paused: ${e.message}")
+                        val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        Log.d(TAG, "UDP beacon listener paused: $msg")
+                        _bridgeState.update {
+                            if (it.isWifiConnected) it
+                            else it.copy(hotspotDiagStatus = "UDP $HOTSPOT_BEACON_PORT error: $msg")
+                        }
                         delay(4000L)
                     }
                 } finally {
@@ -1018,7 +1052,8 @@ class CompanionBridgeRepository(private val context: Context) {
         host: String,
         port: Int,
         timeoutMs: Int,
-        wifiNetwork: Network?
+        wifiNetwork: Network?,
+        reportFailure: Boolean = true
     ): Boolean {
         if (!isPrivateLanIpv4(host)) return false
         if (_bridgeState.value.isWifiConnected) return true
@@ -1035,73 +1070,105 @@ class CompanionBridgeRepository(private val context: Context) {
                 keepAlive = true
             }
             socket.connect(InetSocketAddress(host, port), timeoutMs)
-            lastHotspotClientIp = host
-            _bridgeState.update { it.copy(lastWifiError = null) }
-            Log.d(TAG, "Reverse-connected to hotspot peer $host:$port")
-            handleSocketSession(
-                input = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8), 4096),
-                writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), 4096),
-                closeable = socket,
-                isWifi = true,
-                peerName = host
-            )
+            useConnectedReverseSocket(socket, host, port)
             true
         } catch (e: CancellationException) {
             runCatching { socket?.close() }
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             runCatching { socket?.close() }
-            false
-        }
-    }
-
-    private suspend fun probeHotspotSubnetForClient(hotspotIp: String): String? = coroutineScope {
-        val candidates = buildHotspotSubnetCandidates(hotspotIp, lastHotspotClientIp)
-        if (candidates.isEmpty()) return@coroutineScope null
-        // Check remembered client IP first for near-instant reconnect
-        val preferred = lastHotspotClientIp
-        if (!preferred.isNullOrBlank() && preferred == candidates.firstOrNull()) {
-            val hit = probeTcpPort(preferred, WIFI_PORT, 350)
-            if (hit) return@coroutineScope preferred
-        }
-        val remaining = if (!preferred.isNullOrBlank() && preferred == candidates.firstOrNull()) {
-            candidates.drop(1)
-        } else {
-            candidates
-        }
-        for (chunk in remaining.chunked(16)) {
-            if (!isActive || currentRole != CompanionDeviceRole.CAR_RECEIVER || _bridgeState.value.isWifiConnected) {
-                return@coroutineScope null
-            }
-            val found = chunk.map { ip ->
-                async(Dispatchers.IO) {
-                    if (probeTcpPort(ip, WIFI_PORT, 260)) ip else null
+            if (reportFailure && currentRole != CompanionDeviceRole.OFF && !_bridgeState.value.isWifiConnected) {
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                _bridgeState.update {
+                    it.copy(hotspotDiagStatus = "No conecta a $host:$port ($msg)")
                 }
-            }.awaitAll().firstOrNull { it != null }
-            if (found != null) return@coroutineScope found
+            }
+            false
         }
-        null
     }
 
-    private fun probeTcpPort(host: String, port: Int, timeoutMs: Int): Boolean {
-        var s: Socket? = null
-        return try {
-            s = Socket()
-            s.connect(InetSocketAddress(host, port), timeoutMs)
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            runCatching { s?.close() }
+    private fun useConnectedReverseSocket(socket: Socket, host: String, port: Int) {
+        lastHotspotClientIp = host
+        _bridgeState.update {
+            it.copy(
+                lastWifiError = null,
+                hotspotDiagStatus = "Enlazado inverso a $host:$port"
+            )
         }
+        Log.d(TAG, "Reverse-connected to hotspot peer $host:$port")
+        handleSocketSession(
+            input = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8), 4096),
+            writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), 4096),
+            closeable = socket,
+            isWifi = true,
+            peerName = host
+        )
+    }
+
+    /**
+     * Sweeps the SoftAP /24 subnet gently and keeps the exact winning Socket open
+     * (never opening and immediately closing a probe socket, which can disrupt
+     * single-accept ServerSocket loops on companion apps).
+     */
+    private suspend fun sweepAndConnectHotspotSubnet(hotspotIp: String): Boolean = coroutineScope {
+        val candidates = buildHotspotSubnetCandidates(hotspotIp, lastHotspotClientIp)
+        if (candidates.isEmpty()) return@coroutineScope false
+        val subnetLabel = hotspotIp.substringBeforeLast('.') + ".x"
+        _bridgeState.update {
+            if (it.isWifiConnected) it
+            else it.copy(hotspotDiagStatus = "Buscando Velo Link en $subnetLabel…")
+        }
+        for (chunk in candidates.chunked(16)) {
+            if (!isActive || currentRole != CompanionDeviceRole.CAR_RECEIVER || _bridgeState.value.isWifiConnected) {
+                return@coroutineScope false
+            }
+            val results = chunk.map { ip ->
+                async(Dispatchers.IO) {
+                    var s: Socket? = null
+                    try {
+                        s = Socket().apply {
+                            tcpNoDelay = true
+                            keepAlive = true
+                        }
+                        s.connect(InetSocketAddress(ip, WIFI_PORT), 320)
+                        ip to s
+                    } catch (e: CancellationException) {
+                        runCatching { s?.close() }
+                        throw e
+                    } catch (_: Exception) {
+                        runCatching { s?.close() }
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+            if (results.isNotEmpty()) {
+                val (winnerIp, winnerSocket) = results.first()
+                // Close any extra duplicate sockets from the same batch
+                for ((_, extraSocket) in results.drop(1)) {
+                    runCatching { extraSocket.close() }
+                }
+                if (!_bridgeState.value.isWifiConnected) {
+                    useConnectedReverseSocket(winnerSocket, winnerIp, WIFI_PORT)
+                    return@coroutineScope true
+                } else {
+                    runCatching { winnerSocket.close() }
+                    return@coroutineScope true
+                }
+            }
+        }
+        _bridgeState.update {
+            if (it.isWifiConnected) it
+            else it.copy(hotspotDiagStatus = "Sin respuesta :$WIFI_PORT en $subnetLabel")
+        }
+        false
     }
 
     /**
      * Reverse-connect loop for the car head unit:
      * 1) If the stereo is a Wi-Fi client on the phone's hotspot, dial the gateway directly.
-     * 2) If the stereo is the hotspot host (SoftAP, e.g. 192.168.43.1), sweep the /24
-     *    subnet gently so we can connect OUT to Velo Link (bypassing head-unit incoming
-     *    hotspot firewalls that silently drop client->stereo TCP 47471).
+     * 2) If the stereo is the hotspot host (SoftAP, e.g. 192.168.43.1 on ap0/swlan0/wlan0),
+     *    sweep the /24 subnet gently and connect OUT directly to Velo Link (bypassing
+     *    head-unit incoming hotspot firewalls that silently drop client->stereo TCP 47471).
      */
     private fun startCarHotspotClientLoop() {
         carHotspotClientJob?.cancel()
@@ -1118,7 +1185,8 @@ class CompanionBridgeRepository(private val context: Context) {
                         host = gateway,
                         port = WIFI_PORT,
                         timeoutMs = 2200,
-                        wifiNetwork = wifiTarget.first
+                        wifiNetwork = wifiTarget.first,
+                        reportFailure = false
                     )
                     if (connected) {
                         confirmedHotspotGateway = gateway
@@ -1130,17 +1198,13 @@ class CompanionBridgeRepository(private val context: Context) {
                 confirmedHotspotGateway = null
                 val hotspotIp = readLocalHotspotIp()
                 if (!hotspotIp.isNullOrBlank()) {
-                    val clientIp = probeHotspotSubnetForClient(hotspotIp)
-                    if (!clientIp.isNullOrBlank() && !_bridgeState.value.isWifiConnected) {
-                        tryConnectReverseToPeer(
-                            host = clientIp,
-                            port = WIFI_PORT,
-                            timeoutMs = 2000,
-                            wifiNetwork = null
-                        )
-                    }
-                    delay(6000L)
+                    sweepAndConnectHotspotSubnet(hotspotIp)
+                    delay(5000L)
                 } else {
+                    _bridgeState.update {
+                        if (it.isWifiConnected) it
+                        else it.copy(hotspotDiagStatus = "No se detectó IP de hotspot local")
+                    }
                     delay(2500L)
                 }
             }
@@ -1879,16 +1943,17 @@ class CompanionBridgeRepository(private val context: Context) {
 
     private fun readLocalHotspotIp(): String? {
         return runCatching {
-            NetworkInterface.getNetworkInterfaces()
+            val interfaceIps = NetworkInterface.getNetworkInterfaces()
                 ?.toList()
                 .orEmpty()
-                .filter { it.isUp && !it.isLoopback && isHotspotInterfaceName(it.name.orEmpty()) }
+                .filter { it.isUp && !it.isLoopback }
                 .flatMap { iface ->
+                    val name = iface.name.orEmpty()
                     iface.inetAddresses.toList()
                         .filterIsInstance<Inet4Address>()
-                        .mapNotNull { it.hostAddress }
+                        .mapNotNull { addr -> addr.hostAddress?.let { ip -> name to ip } }
                 }
-                .firstOrNull { isPrivateLanIpv4(it) }
+            pickLocalHotspotCandidateIp(interfaceIps)
         }.getOrNull()
     }
 

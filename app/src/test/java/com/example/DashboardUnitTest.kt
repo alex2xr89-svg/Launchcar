@@ -673,8 +673,28 @@ class DashboardUnitTest {
         assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("ap0"))
         assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("swlan0"))
         assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("softap0"))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("uap0"))
+        assertTrue(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("p2p-wlan0-0"))
         assertFalse(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("wlan0"))
         assertFalse(com.example.launcher.CompanionBridgeRepository.isHotspotInterfaceName("rmnet0"))
+
+        assertEquals(
+            "192.168.43.1",
+            com.example.launcher.CompanionBridgeRepository.pickLocalHotspotCandidateIp(
+                listOf("rmnet0" to "10.0.0.1", "wlan0" to "192.168.43.1")
+            )
+        )
+        assertEquals(
+            "192.168.187.1",
+            com.example.launcher.CompanionBridgeRepository.pickLocalHotspotCandidateIp(
+                listOf("wlan0" to "192.168.1.50", "ap0" to "192.168.187.1")
+            )
+        )
+        assertNull(
+            com.example.launcher.CompanionBridgeRepository.pickLocalHotspotCandidateIp(
+                listOf("wlan0" to "192.168.1.50", "rmnet0" to "10.0.0.1")
+            )
+        )
 
         assertEquals("192.168.43.1", com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("192.168.43.128"))
         assertEquals("10.0.0.1", com.example.launcher.CompanionBridgeRepository.inferGatewayFromLocalIp("10.0.0.42"))

@@ -894,6 +894,18 @@ fun SettingsScreen(
                                     modifier = Modifier.testTag("link_hotspot_ip_detail")
                                 )
                             }
+                            if (isCarRole && !bridge.hotspotDiagStatus.isNullOrBlank()) {
+                                Text(
+                                    text = bridge.hotspotDiagStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (bridge.isWifiConnected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.testTag("link_hotspot_diag_status")
+                                )
+                            }
                             if (isCarRole) {
                                 SimpleFlowRow(
                                     horizontalSpacing = 8.dp,
