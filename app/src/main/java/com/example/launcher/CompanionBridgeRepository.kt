@@ -430,6 +430,8 @@ class CompanionBridgeRepository(private val context: Context) {
     @Volatile
     private var lastHotspotClientIp: String? = null
     @Volatile
+    private var udpBeaconsReceived: Int = 0
+    @Volatile
     private var hotspotBeaconSocket: DatagramSocket? = null
     @Volatile
     private var peerWifiNetwork: Network? = null
@@ -1014,13 +1016,14 @@ class CompanionBridgeRepository(private val context: Context) {
                         if (senderIp.isBlank() || !isPrivateLanIpv4(senderIp)) continue
                         if (isSelfOrLoopbackHost(senderIp, readLocalIpv4Addresses())) continue
                         val payload = String(packet.data, packet.offset, packet.length, StandardCharsets.UTF_8)
+                        udpBeaconsReceived++
                         if (!payload.contains("velo_hello", ignoreCase = true)) continue
                         val port = parseHotspotBeaconPort(payload, WIFI_PORT)
                         lastHotspotClientIp = senderIp
                         Log.d(TAG, "Received hotspot beacon from $senderIp:$port")
                         _bridgeState.update {
                             if (it.isWifiConnected) it
-                            else it.copy(hotspotDiagStatus = "Baliza de $senderIp:$port → conectando…")
+                            else it.copy(hotspotDiagStatus = "Baliza #$udpBeaconsReceived de $senderIp:$port → conectando…")
                         }
                         if (!_bridgeState.value.isWifiConnected) {
                             launch {
@@ -1116,13 +1119,15 @@ class CompanionBridgeRepository(private val context: Context) {
         val subnetLabel = hotspotIp.substringBeforeLast('.') + ".x"
         _bridgeState.update {
             if (it.isWifiConnected) it
-            else it.copy(hotspotDiagStatus = "Buscando Velo Link en $subnetLabel…")
+            else it.copy(hotspotDiagStatus = "Buscando Velo Link en $subnetLabel… ($udpBeaconsReceived UDP)")
         }
-        for (chunk in candidates.chunked(16)) {
+        var refusedIp: String? = null
+        var firstError: String? = null
+        for (chunk in candidates.chunked(24)) {
             if (!isActive || currentRole != CompanionDeviceRole.CAR_RECEIVER || _bridgeState.value.isWifiConnected) {
                 return@coroutineScope false
             }
-            val results = chunk.map { ip ->
+            val outcomes = chunk.map { ip ->
                 async(Dispatchers.IO) {
                     var s: Socket? = null
                     try {
@@ -1130,35 +1135,61 @@ class CompanionBridgeRepository(private val context: Context) {
                             tcpNoDelay = true
                             keepAlive = true
                         }
-                        s.connect(InetSocketAddress(ip, WIFI_PORT), 320)
-                        ip to s
+                        s.connect(InetSocketAddress(ip, WIFI_PORT), 550)
+                        Triple(ip, s, null as String?)
                     } catch (e: CancellationException) {
                         runCatching { s?.close() }
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         runCatching { s?.close() }
-                        null
+                        val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        Triple(ip, null as Socket?, msg)
                     }
                 }
-            }.awaitAll().filterNotNull()
-            if (results.isNotEmpty()) {
-                val (winnerIp, winnerSocket) = results.first()
-                // Close any extra duplicate sockets from the same batch
-                for ((_, extraSocket) in results.drop(1)) {
-                    runCatching { extraSocket.close() }
+            }.awaitAll()
+            val winners = outcomes.filter { it.second != null }
+            if (winners.isNotEmpty()) {
+                val winner = winners.first()
+                for (extra in winners.drop(1)) {
+                    runCatching { extra.second?.close() }
                 }
+                val winnerSocket = winner.second ?: return@coroutineScope false
                 if (!_bridgeState.value.isWifiConnected) {
-                    useConnectedReverseSocket(winnerSocket, winnerIp, WIFI_PORT)
+                    useConnectedReverseSocket(winnerSocket, winner.first, WIFI_PORT)
                     return@coroutineScope true
                 } else {
                     runCatching { winnerSocket.close() }
                     return@coroutineScope true
                 }
             }
+            for ((ip, _, err) in outcomes) {
+                if (err == null) continue
+                if (firstError == null) firstError = err
+                if (refusedIp == null &&
+                    (err.contains("ECONNREFUSED", ignoreCase = true) ||
+                        err.contains("Connection refused", ignoreCase = true))
+                ) {
+                    refusedIp = ip
+                }
+            }
+        }
+        if (refusedIp != null) {
+            lastHotspotClientIp = refusedIp
         }
         _bridgeState.update {
-            if (it.isWifiConnected) it
-            else it.copy(hotspotDiagStatus = "Sin respuesta :$WIFI_PORT en $subnetLabel")
+            if (it.isWifiConnected) {
+                it
+            } else {
+                val detail = when {
+                    refusedIp != null ->
+                        "Respondió $refusedIp pero :$WIFI_PORT está cerrado (ECONNREFUSED · $udpBeaconsReceived UDP)"
+                    !firstError.isNullOrBlank() ->
+                        "Sin respuesta en $subnetLabel ($udpBeaconsReceived UDP · $firstError)"
+                    else ->
+                        "Sin respuesta :$WIFI_PORT en $subnetLabel ($udpBeaconsReceived UDP)"
+                }
+                it.copy(hotspotDiagStatus = detail)
+            }
         }
         false
     }
